@@ -1087,7 +1087,7 @@ function attachPdf(id,file){
     var b=U.board[id];if(!b)return;
     if(hasPdf(b))pdfForget(b.pdf);
     b.pdf={path:path,name:str(file.name).slice(0,120),size:file.size,at:now()};b.updatedAt=now();
-    S.pdfIndexAt=0;changed();
+    S.pdfIndexAt=0;changed();pdfIndexLater();
     return pdfKeep(b.pdf,file);
   });
 }
@@ -2298,8 +2298,17 @@ function viewBoard(){
     took=performance.now()-drawnAt;
     clearTimeout(whole);whole=S.cut?setTimeout(function(){whole=0;if(grid.isConnected&&!due){S.qOnly=true;draw();}},400):0;
   }
+  /* The words inside the PDFs (data/pdf-index.json, megabytes) are fetched only for a search with words in it: not for
+     showing the Board. It is kept for five minutes (loadPdfIndex), and the slips are drawn again when it comes. */
+  function pdfWords(){
+    loadPdfIndex().then(function(fresh){
+      if(!fresh||!searchTerms(S.q).length||!grid.isConnected||S.drag||due||whole)return;      /* a drawing set by the typing will read it */
+      if(S.kept&&S.kept.el===v)forgetKept();else draw();
+    });
+  }
   find.addEventListener('input',function(){
     S.q=find.value;
+    if(searchTerms(S.q).length)pdfWords();
     if(!due&&searchTerms(S.q).join(' ')===S.drawnQ)return;      /* nothing to search for that is not already shown */
     clearTimeout(whole);whole=0;
     if(due)return;      /* a drawing is already set for the end of this interval, and it will read S.q then */
@@ -2308,7 +2317,7 @@ function viewBoard(){
   draw();
   v.revive=function(){      /* also when the Board is shown again as it was left: render() */
     /* only a search reads the index; a Board kept under a paper is drawn afresh when the reader is back */
-    loadPdfIndex().then(function(fresh){if(fresh&&searchTerms(S.q).length&&grid.isConnected&&!S.drag){if(S.kept&&S.kept.el===v)forgetKept();else draw();}});
+    if(searchTerms(S.q).length)pdfWords();
     loadContext();      /* asked for here so that a paper opens with its piece; nothing on the Board is drawn from it */
   };
   v.revive();
@@ -2933,7 +2942,7 @@ document.addEventListener('visibilitychange',function(){
   if(lsGet('rr.dirty')==='1'||Date.now()-Sync.pulled<60000)return;
   pull().then(function(remote){if(remote&&!same(remote,U)){U=remote;cacheUser();schedule();}Sync.state='synced';renderStatus();}).catch(function(){});
   /* the same data leaves the view as it is; what drawing it again would have asked for again is asked for here */
-  if(Date.now()-S.dataAt>3*3600000)loadData().then(function(got){if(got==='new')schedule();else if(got){loadContext();if(S.view==='board')loadPdfIndex();}});
+  if(Date.now()-S.dataAt>3*3600000)loadData().then(function(got){if(got==='new')schedule();else if(got){loadContext();if(S.view==='board'&&searchTerms(S.q).length)loadPdfIndex();}});
 });
 window.addEventListener('beforeunload',function(){if(S.sheet)flushNote();});
 
@@ -3066,6 +3075,33 @@ async function checkRefill(){
   }catch(e){}finally{refillBusy=false;}
 }
 window.setInterval(checkRefill,45000);
+
+/* PDFs are indexed in batches (pdf-index.yml), so their words reach the board's search and their pages the length
+   filter. An index for each upload cost GitHub minutes by the PDF; instead the page asks once nothing has been attached
+   for PDF_INDEX_WAIT, and the morning run asks for any still waiting, as when the page was closed first. */
+var PDF_INDEX_KEY='rr.pdfIndexAsk',PDF_INDEX_WAIT=15*60000,pdfIndexAsking=false;
+function pdfIndexLater(){lsSet(PDF_INDEX_KEY,JSON.stringify({at:Date.now(),repo:Sync.repo}));}
+function lastMorning(t){var d=new Date(t);d.setUTCHours(10,17,0,0);if(d.getTime()>t)d.setUTCDate(d.getUTCDate()-1);return d.getTime();}      /* 10:17 UTC, as weekly-check.yml */
+async function pdfIndexAsk(){
+  if(pdfIndexAsking||!Sync.token||!S.ready)return;
+  var r=parseStored(PDF_INDEX_KEY);if(!r)return;
+  var at=+r.at||0,t=Date.now();
+  if(r.repo&&r.repo!==Sync.repo){lsSet(PDF_INDEX_KEY,'');return;}
+  if(lastMorning(t)>at+PDF_INDEX_WAIT){lsSet(PDF_INDEX_KEY,'');return;}      /* a morning run has come since, and it asks itself */
+  if(t-at<PDF_INDEX_WAIT||Object.keys(S.pdfBusy).length)return;
+  pdfIndexAsking=true;
+  try{
+    var url=ghFile('records/pdf-index-request.json'),sha=null;
+    var got=await fetch(url,{headers:ghHeaders(false),cache:'no-store'});
+    if(got.ok)sha=(await got.json()).sha;else if(got.status!==404)return;
+    var body={message:'Index the new PDFs',content:enc(JSON.stringify({requestedAt:new Date().toISOString()})+'\n')};if(sha)body.sha=sha;
+    var w=await fetch(url,{method:'PUT',headers:ghHeaders(true),body:JSON.stringify(body)});
+    if(!w.ok)return;
+    var now2=parseStored(PDF_INDEX_KEY);
+    if(now2&&+now2.at===at)lsSet(PDF_INDEX_KEY,'');      /* a PDF attached while asking waits for the next batch */
+  }catch(e){}finally{pdfIndexAsking=false;}
+}
+window.setInterval(pdfIndexAsk,60000);
 
 /* A signed-in reader can wake the private workflow if the daily timer was missed. */
 var morningCheckedAt=0,morningBusy=false,morningNotice='';
