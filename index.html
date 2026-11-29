@@ -787,10 +787,10 @@ function pageInfo(b){
   return null;
 }
 function pagesOf(b){var p=pageInfo(b);return p?p.pages:0;}
-/* The length filter is a slider: at most 5, 15, 25 … 55 pages, counted inclusively, or All at its far end. A paper
+/* The length filter is a slider: at most 7, 15, 25 … 55 pages, counted inclusively, or All at its far end. A paper
    whose length isn't known is shown only at All. S.bl is the cap, or 'any'. */
 var PARTIAL=30;      /* slips a column draws while a search is being typed (viewBoard) */
-var LENGTH_STOPS=[5,15,25,35,45,55];
+var LENGTH_STOPS=[7,15,25,35,45,55];
 function lengthCap(){return LENGTH_STOPS.indexOf(S.bl)>=0?S.bl:'any';}
 function lengthSaid(){var c=lengthCap();return c==='any'?'All':'Up to '+c+'\u00a0pp.';}
 function lengthKeep(n){var c=lengthCap();return c==='any'||(n>0&&n<=c);}
