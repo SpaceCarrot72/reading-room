@@ -344,6 +344,7 @@ body[data-view="paper"] #main{padding-top:13px}
 .ptitle{margin:0;font:400 clamp(28px,3.6vw,40px)/1.1 var(--display);text-wrap:balance}
 .phead-wrap .byline{margin:0;font-size:15px}
 .pctl{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.pdrop{padding:6px 8px;line-height:0;color:var(--ink-soft)}.pdrop:hover{color:var(--ink)}.pdrop.armed{color:var(--bad)}.pdrop svg{width:18px;height:18px}
 .pctl .seg{margin-top:0}
 .pctl a{font-size:13.5px;color:var(--desk);text-underline-offset:3px}
 .seg.pswitch{align-self:flex-start;margin-top:6px}
@@ -2683,10 +2684,11 @@ function viewPaper(){
   var takeOff=function(btn,reset){
     var cur=U.board[id];if(!cur||btn.disabled)return;
     var hasOne=hasPdf(cur);
-    if(hasOne&&!btn.armed){btn.armed=true;btn.textContent='Press again to remove the paper and its PDF';return;}
+    var icon=btn.classList.contains('pdrop');      /* the bin keeps its shape: what it says goes in its colour and a message */
+    if(hasOne&&!btn.armed){btn.armed=true;if(icon){btn.classList.add('armed');btn.title='Press again to remove the paper and its PDF';toast('Press the bin again to remove the paper and its PDF');}else btn.textContent='Press again to remove the paper and its PDF';return;}
     function finish(){if(S.sheet){flushNote();S.sheet=null;}var m=document.querySelector('.pmore .fmenu');if(m)m.hidden=true;removeFromBoard(id,!hasOne);leavePaper();}
     if(!hasOne){finish();return;}
-    btn.disabled=true;btn.textContent='Removing';
+    btn.disabled=true;if(!icon)btn.textContent='Removing';
     removePdf(id).then(finish,function(e){btn.disabled=false;btn.armed=false;reset();toast(pdfMsg(e)+' The paper was left on the board.');});
   };
   var ctl=h('div',{class:'pctl'});
@@ -2712,8 +2714,8 @@ function viewPaper(){
     star.addEventListener('click',function(){togglePlus(id,true);putRight();});
     var pick=genreSelect(genreOf(b,id),function(g){setGenre(id,g,true);putRight();});
     pick.classList.add('pmenu');
-    var drop=h('button',{class:'btn quiet pdrop',type:'button',title:'Take this paper off the Board','aria-label':'Remove from the Board',onclick:function(){takeOff(drop,function(){drop.replaceChildren(trashIcon(),' Remove');});}},
-      trashIcon(),' Remove');
+    var drop=h('button',{class:'btn quiet pdrop',type:'button',title:'Remove from the Board','aria-label':'Remove from the Board',onclick:function(){takeOff(drop,function(){drop.classList.remove('armed');drop.title='Remove from the Board';});}},
+      trashIcon());
     ctl.append(seg,pick,star,drop);
   }else{
     ctl.append(h('button',{class:'btn solid',type:'button',onclick:function(){save(p,'paper');render(true);}},'Save to board'),
