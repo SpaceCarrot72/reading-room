@@ -235,7 +235,7 @@ body[data-view="new"] #main{padding-top:18px}      /* the top row level with the
 .deck-chips{position:relative;display:flex;flex:1 1 0;min-width:0;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px}
 .deck-chips::-webkit-scrollbar{display:none}
 .chipbtn{flex:none;white-space:nowrap}
-@media (max-width:700px){.deck-chips{flex-basis:100%}}
+@media (max-width:700px){.deck-bar{flex-wrap:nowrap;gap:10px}.deck-nav{flex:none;gap:6px}.deck-nav .navbtn{display:none}.deck-count{min-width:0}.deck-nav .tabs{margin-left:4px}}      /* a phone: one row, the chips scrolling to the left of the count, Board and the gear; cards are swiped */
 .chipbtn{appearance:none;border:1px solid var(--rule);background:var(--sheet);color:var(--ink);border-radius:999px;padding:7px 13px;font:500 13.5px/1 var(--ui);cursor:pointer}
 .chipbtn .n{margin-left:7px;font-weight:400;color:var(--ink-soft);font-variant-numeric:tabular-nums}
 .chipbtn:hover{border-color:var(--ink)}
@@ -1024,6 +1024,12 @@ function save(p,from){
   if(S.view==='paper'){toast(msg);return;}
   offer(msg,[{label:'Open',fn:function(){openPaper(p.id);}},{label:'Undo',quiet:true,fn:function(){unsave(p.id);}}]);
 }
+function trashIcon(){
+  var ns='http://www.w3.org/2000/svg',v=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');
+  [['viewBox','0 0 24 24'],['width','15'],['height','15'],['aria-hidden','true'],['fill','none'],['stroke','currentColor'],['stroke-width','1.8'],['stroke-linecap','round'],['stroke-linejoin','round']].forEach(function(a){v.setAttribute(a[0],a[1]);});
+  p.setAttribute('d','M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3');v.append(p);
+  v.style.verticalAlign='-2px';return v;
+}
 function unsave(id){if(!U.board[id])return;delete U.board[id];U.gone[id]=now();S.lv=levels();changed(true);if(!placeNew())schedule();toast('Taken off the Board');}
 function dismiss(p,flag){
   U.dismissed[p.id]={v:!!flag,at:now()};changed(true);if(!placeNew())schedule();
@@ -1031,7 +1037,13 @@ function dismiss(p,flag){
   else toast(flag?'Dismissed':'Restored');
 }
 function move(id,col,shown){if(!U.board[id])return;U.board[id].column=col;U.board[id].updatedAt=now();changed(shown);}
-function removeFromBoard(id){delete U.board[id];U.gone[id]=now();changed();toast('Removed from board');}
+function removeFromBoard(id,undo){
+  var keep=U.board[id]?JSON.parse(JSON.stringify(U.board[id])):null;
+  delete U.board[id];U.gone[id]=now();S.lv=levels();changed();
+  if(!undo||!keep){toast('Removed from board');return;}
+  /* Undo puts the paper back as it was: column, star, notes and pin (not a PDF, which is removed with it) */
+  offer('Removed from board',[{label:'Undo',fn:function(){keep.updatedAt=now();U.board[id]=keep;delete U.gone[id];S.lv=levels();changed();toast('Back on the board');}}]);
+}
 
 /* PDFs: kept in pdfs/ in the private repository, attached to a paper on the board */
 var PDF_MAX=25*1024*1024;
@@ -1807,7 +1819,7 @@ function deck(key,groups,kind){
     chipEls.forEach(function(c,gi){
       var on=!!flat[i]&&flat[i].gi===gi;c.setAttribute('aria-pressed',String(on));
       /* the areas sit in one row that scrolls sideways; keep the current one in sight */
-      if(on){if(c.offsetLeft<chips.scrollLeft)chips.scrollLeft=c.offsetLeft-2;else if(c.offsetLeft+c.offsetWidth>chips.scrollLeft+chips.clientWidth)chips.scrollLeft=c.offsetLeft+c.offsetWidth-chips.clientWidth+2;}
+      if(on){if(c.offsetLeft<chips.scrollLeft||c.offsetWidth>chips.clientWidth-4)chips.scrollLeft=c.offsetLeft-2;else if(c.offsetLeft+c.offsetWidth>chips.scrollLeft+chips.clientWidth)chips.scrollLeft=c.offsetLeft+c.offsetWidth-chips.clientWidth+2;}
     });
     prev.disabled=i<=0;next.disabled=i>=sheets.length-1;
   }
@@ -2666,6 +2678,17 @@ function viewPaper(){
     h('div',{class:'phead'},cover.url?h('img',{class:'pcover',src:cover.url,alt:''}):p.venue?jmark(p.venue,false,paperSerials(p)):null,h('span',null,said)),
     h('h1',{class:'ptitle'},cleanTitle(p.title)),by);
 
+  /* Taking the paper off the board, from the Remove button or the ⋯ menu. With a PDF it asks a second press and removes
+     the file too; without one it goes at once and can be undone. `reset` puts the button's label back. */
+  var takeOff=function(btn,reset){
+    var cur=U.board[id];if(!cur||btn.disabled)return;
+    var hasOne=hasPdf(cur);
+    if(hasOne&&!btn.armed){btn.armed=true;btn.textContent='Press again to remove the paper and its PDF';return;}
+    function finish(){if(S.sheet){flushNote();S.sheet=null;}var m=document.querySelector('.pmore .fmenu');if(m)m.hidden=true;removeFromBoard(id,!hasOne);leavePaper();}
+    if(!hasOne){finish();return;}
+    btn.disabled=true;btn.textContent='Removing';
+    removePdf(id).then(finish,function(e){btn.disabled=false;btn.armed=false;reset();toast(pdfMsg(e)+' The paper was left on the board.');});
+  };
   var ctl=h('div',{class:'pctl'});
   if(b){
     var seg=h('select',{class:'pmenu colsel','aria-label':'Column on the Board'});
@@ -2689,7 +2712,9 @@ function viewPaper(){
     star.addEventListener('click',function(){togglePlus(id,true);putRight();});
     var pick=genreSelect(genreOf(b,id),function(g){setGenre(id,g,true);putRight();});
     pick.classList.add('pmenu');
-    ctl.append(seg,pick,star);
+    var drop=h('button',{class:'btn quiet pdrop',type:'button',title:'Take this paper off the Board','aria-label':'Remove from the Board',onclick:function(){takeOff(drop,function(){drop.replaceChildren(trashIcon(),' Remove');});}},
+      trashIcon(),' Remove');
+    ctl.append(seg,pick,star,drop);
   }else{
     ctl.append(h('button',{class:'btn solid',type:'button',onclick:function(){save(p,'paper');render(true);}},'Save to board'),
       dismissed(id)?h('button',{class:'btn quiet',type:'button',onclick:function(){dismiss(p,false);render(true);}},'Restore')
@@ -2736,15 +2761,7 @@ function viewPaper(){
         item('Replace the PDF',function(){forPdf(function(r){r.pick();});}),
         item('Remove the PDF',function(it){if(!it.armed){it.armed=true;it.textContent='Press again to remove the PDF';return;}forPdf(function(r){r.drop();});},'warn'));
       else menu.append(item('Attach a PDF',function(){forPdf(function(r){r.pick();});}));
-      menu.append(item('Remove from board',function(gone){
-        var cur=U.board[id],hasOne=hasPdf(cur);
-        if(gone.disabled)return;
-        if(hasOne&&!gone.armed){gone.armed=true;gone.textContent='Press again to remove the paper and its PDF';return;}
-        function finish(){var x=S.sheet;if(x)clearTimeout(x.timer);S.sheet=null;closeM();removeFromBoard(id);leavePaper();}
-        if(!hasOne){finish();return;}
-        gone.disabled=true;gone.textContent='Removing';
-        removePdf(id).then(finish,function(e){gone.disabled=false;gone.armed=false;gone.textContent='Remove from board';toast(pdfMsg(e)+' The paper was left on the board.');});
-      },'warn'));
+      menu.append(item('Remove from board',function(gone){takeOff(gone,function(){gone.textContent='Remove from board';});},'warn'));
     };
     mbtn.addEventListener('click',function(){
       if(!menu.hidden){closeM();return;}
