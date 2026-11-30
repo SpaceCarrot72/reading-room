@@ -1732,8 +1732,12 @@ function placeMarks(){
   if(S.view!=='new'||!S.deck||S.raf||S.stale||S.showDismissed||Object.keys(S.pop).length)return false;
   S.deck.marks();return true;
 }
+/* Every journal the notes name, for its mark, abbreviation and colour: the watched list, the others, and the wider list.
+   The league moves journals between the watched and the wider list every week, and one moved out kept no mark. The
+   watched and other lists come last, so their entry is the one kept when a name is on two lists. */
+function knownJournals(){return arr(S.journals&&S.journals.wide).concat(arr(S.journals&&S.journals.other),arr(S.journals&&S.journals.list));}
 function journalOf(venue,issns){
-  if(!S.jmap){S.jmap={};arr(S.journals&&S.journals.list).concat(arr(S.journals&&S.journals.other)).forEach(function(j){S.jmap[venueKey(j.name)]=j;});}
+  if(!S.jmap){S.jmap={};knownJournals().forEach(function(j){S.jmap[venueKey(j.name)]=j;});}
   var row=matchArtwork(venue,issns),key=venueKey(row?row.title:venue),j=obj(S.jmap[key]);
   var root=row!==false&&S.logos[key],art=root?{url:root,color:S.logoColor[key],wide:S.logoWide[key]}:collectionArtwork(row);
   var own=/^#[0-9a-f]{6}$/i.test(str(j.color))?str(j.color):'';
@@ -3249,7 +3253,7 @@ var LOGO_TYPES={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/w
 var LOGO_MAX=600000;
 function logoTargets(){
   var m={};
-  arr(S.journals&&S.journals.list).concat(arr(S.journals&&S.journals.other)).forEach(function(j){
+  knownJournals().forEach(function(j){
     var k=venueKey(j.name);if(!k)return;
     if(j.issn)m[str(j.issn).toLowerCase()]=k;
     m[k.replace(/ /g,'-')]=k;
