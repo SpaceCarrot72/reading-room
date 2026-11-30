@@ -700,9 +700,11 @@ function arr(x){return Array.isArray(x)?x:[];}
 function obj(x){return x&&typeof x==='object'&&!Array.isArray(x)?x:{};}
 function normUser(u){
   u=obj(u);var o=blankUser();
-  o.areas=Array.isArray(u.areas)?u.areas:null;
+  o.areas=Array.isArray(u.areas)?activeAreas(u.areas):null;
   o.threads=typeof u.threads==='string'?u.threads:null;
   o.threadsAt=str(u.threadsAt);o.board=obj(u.board);o.gone=obj(u.gone);o.dismissed=obj(u.dismissed);o.updatedAt=str(u.updatedAt);
+  var families=areaFamilies();
+  if(Object.keys(families).length)Object.keys(o.board).forEach(function(id){var b=o.board[id];if(b&&families[b.area])b.area=genreOf(b,id);});
   return o;
 }
 function h(tag,attrs){
@@ -735,10 +737,16 @@ function count(n,one,many){return cap(word(n))+' '+(n===1?one:many);}
 function safeUrl(u){u=str(u).trim();
   if(/^10\.\d{4,9}\/\S+$/.test(u))return 'https://doi.org/'+u;
   return /^https?:\/\//i.test(u)?u:'';}
+function areaFamilies(){return obj(S.profile&&S.profile.areaFamilies);}
+function activeAreas(names){
+  var out=[],families=areaFamilies();
+  names.forEach(function(name){(families[name]||[name]).forEach(function(a){if(a&&out.indexOf(a)<0)out.push(a);});});
+  return out;
+}
 function areas(){
   var a=arr(U.areas).filter(function(x){return typeof x==='string'&&x;});
   if(!a.length)a=arr(S.profile&&S.profile.areas).filter(function(x){return typeof x==='string'&&x;});
-  return a.length?a:AREAS;
+  return activeAreas(a.length?a:AREAS);
 }
 function threadsText(){return U.threads!=null?U.threads:str(S.profile&&S.profile.threads);}
 function latestRun(){return S.runs.slice().sort(function(a,b){return str(b.at).localeCompare(str(a.at));})[0]||null;}
@@ -814,10 +822,14 @@ function onBoard(id){return Object.prototype.hasOwnProperty.call(U.board,id);}
 /* A paper's genre is the area kept on its board entry; one saved from New before entries kept it is looked up there. */
 function genreOf(b,id){
   if(!b)return '';
-  if(b.area!=null)return str(b.area).trim();
   id=id||b.id;
-  var p=id?S.papers.filter(function(x){return x.id===id;})[0]:null;
-  return p?str(p.area).trim():'';
+  var g=str(b.area).trim(),families=areaFamilies();
+  if(b.area!=null&&!families[g])return g;
+  var reviewed=obj(S.profile&&S.profile.legacyBoardAreas)[id];
+  if(families[g]&&reviewed)return reviewed;
+  var p=id?S.papers.find(function(x){return x.id===id;}):null;
+  g=p?str(p.area).trim():'';
+  return families[g]?(reviewed||''):g;
 }
 /* The reader's areas come first, in their order; then the other genres of the scheme kept in the profile, which
    are listed whether or not a paper has them; then any other genre a paper on the board carries. */
@@ -1015,7 +1027,7 @@ function signOut(){
 function boardDoc(p,from){
   return {title:cleanTitle(p.title),authors:tidyAuthors(p.authors),venue:str(p.venue),issns:paperSerials(p),cite:str(p.cite),
     year:p.year||str(p.date).slice(0,4)||'',url:safeUrl(p.url),column:'queue',note:'',
-    order:Date.now(),addedAt:now(),updatedAt:now(),from:from,area:str(p.area)};
+    order:Date.now(),addedAt:now(),updatedAt:now(),from:from,area:genreOf(p,p.id)};
 }
 function save(p,from){
   U.board[p.id]=boardDoc(p,from);delete U.gone[p.id];S.lv=levels();
@@ -1757,7 +1769,7 @@ function entry(p,num,kind,showArea){
   var text=h('div',null,titleEl(p),byline(p.authors,null,null,null,BYLINE_MOST),h('p',{class:'cite'},p.venue?jmark(p.venue,true,paperSerials(p)):null,citeLine(p)),
     p.summary?h('p',{class:'summary'},str(p.summary)):null,
     oaUrl?h('p',{class:'open'},h('a',{href:oaUrl,target:'_blank',rel:'noopener'},'Open copy'),oa.version?' ('+str(oa.version)+')':''):null,
-    showArea&&p.area?h('span',{class:'tag'},str(p.area)):null);
+    showArea&&genreOf(p,p.id)?h('span',{class:'tag'},genreOf(p,p.id)):null);
   var gloss=h('aside',{class:'gloss'},h('p',null,str(p.why)));
   if(p.basis==='title')gloss.append(h('span',{class:'basis'},'Judged on the title; no abstract was deposited'));
   gloss.append(actions(p,kind));
@@ -1783,7 +1795,7 @@ function sheet(p,num,kind){
     h('div',{class:'paper-head'},h('span',{class:journal.url&&journal.wide?'paper-venue wordmark':'paper-venue'},jmark(p.venue,false,paperSerials(p)),h('span',null,str(p.venue))),h('span',{class:'paper-when'},right)),
     h('h3',{class:'paper-title'},url?h('a',{href:url,target:'_blank',rel:'noopener'},cleanTitle(p.title)):cleanTitle(p.title)),
     byline(p.authors,'paper-authors','named',null,BYLINE_MOST),
-    kind==='reserve'&&p.area?h('p',{class:'paper-type'},str(p.area)):null,
+    kind==='reserve'&&genreOf(p,p.id)?h('p',{class:'paper-type'},genreOf(p,p.id)):null,
     h('div',{class:'paper-box'},
       p.summary?h('p',{class:'paper-summary'},str(p.summary)):null,
       note?h('p',{class:'paper-note'},note):null,
@@ -1880,7 +1892,7 @@ function newPapers(){
   /* The reader's areas are presented in the Board's order of sections, the one with the most Keepers first; then any
      other area that has a paper here, in the same order. An area with nothing to show has no place in the row. */
   var sections=genres(),list=areas().slice().sort(function(a,b){return sections.indexOf(a)-sections.indexOf(b);}),known={},groups=[],guests=[];
-  function areaOf(p){return str(p.area).trim();}
+  function areaOf(p){return genreOf(p,p.id);}
   list.forEach(function(a){known[a]=1;});
   items.forEach(function(p){var a=areaOf(p);if(a&&!known[a]&&guests.indexOf(a)<0)guests.push(a);});
   guests.sort(function(a,b){var i=sections.indexOf(a),j=sections.indexOf(b);return (i<0?1e9:i)-(j<0?1e9:j)||a.localeCompare(b);});
@@ -2473,11 +2485,15 @@ function viewLedger(){
      to start with, as the morning's run counts them (field_shares in scripts/stock.py) */
   var fields=genres(),pts={},total=0;
   fields.forEach(function(g){pts[g]=3;});
+  Object.values(areaFamilies()).forEach(function(children){
+    var active=children.filter(function(g){return fields.indexOf(g)>=0;});
+    active.forEach(function(g){pts[g]=3/active.length;});
+  });
   Object.keys(U.board).forEach(function(id){var b=U.board[id],g=b&&genreOf(b,id);if(g&&pts[g]!=null)pts[g]+=isStar(b)?5:1;});
   fields.forEach(function(g){total+=pts[g];});
   var chips=h('div',{class:'chips'});
   fields.forEach(function(g){var pc=Math.round(100*pts[g]/total);chips.append(h('span',{class:'chip'},g+' ',h('span',{class:'n'},(pc<1?'<1':pc)+'%')));});
-  b1.append(chips,h('p',{class:'hint',style:'margin:10px 0 18px'},'Every field is looked for on the same terms. The number is its share of New, which follows your board: one point for each of its papers there, five for a starred one, and three to start with. Each morning the mix is drawn at random around these shares, so one day leans to one field and the next to another.'));
+  b1.append(chips,h('p',{class:'hint',style:'margin:10px 0 18px'},'Every field is looked for on the same terms. The number is its share of New, which follows your board: one point for each of its papers there, five for a starred one, and three starting points per field, shared equally among its branches when a field is split. Each morning the mix is drawn at random around these shares, so one day leans to one field and the next to another.'));
   var ta=h('textarea',{class:'threads',id:'profile-threads'});
   var current=threadsText();
   ta.value=S.threads==null?current:S.threads;
@@ -3185,7 +3201,7 @@ async function checkMorningFeed(){
 window.addEventListener('online',checkMorningFeed);
 window.setInterval(checkMorningFeed,60000);
 function applyData(d){
-  S.papers=arr(d[0]);S.desk=arr(d[1]);S.issues=arr(d[2]);S.runs=arr(d[3]);S.journals=d[4];S.jmap=null;S.profile=d[5];S.seed=d[6];
+  S.papers=arr(d[0]);S.desk=arr(d[1]);S.issues=arr(d[2]);S.runs=arr(d[3]);S.journals=d[4];S.jmap=null;S.profile=d[5];S.seed=d[6];U=normUser(U);
   S.full=obj(d[7]);S.desklog=arr(d[8]);
   artworkIndex=buildArtworkIndex(d[9]);coverIndex=buildCoverIndex(d[18]);
   S.stocklog=arr(d[10]);S.spend=obj(d[11]);S.jscores=obj(obj(d[12]).journals);S.ctxlog=arr(d[13]);S.schools=oneCampus(obj(obj(d[14]).people));S.venues=obj(obj(d[15]).papers);S.pages=obj(obj(d[15]).pages);S.pageOverrides=obj(obj(d[15]).pageOverrides);S.reviewedPages=obj(obj(d[15]).reviewedPages);S.dead={};Object.keys(obj(obj(d[16]).people)).forEach(function(n){var k=authorKey(n);if(k)S.dead[k]=true;});S.colours={};Object.keys(obj(obj(d[17]).schools)).forEach(function(n){var c=str(obj(d[17]).schools[n]);if(/^#[0-9a-f]{6}$/i.test(c))S.colours[publicationTitle(n)]=c;});
