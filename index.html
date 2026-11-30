@@ -1197,7 +1197,10 @@ function pdfRow(id,after,shown){
   row.pick=function(){pick.click();};row.drop=drop;
   draw();return row;
 }
-/* searching the board, and inside its PDFs through the word index the repository builds */
+/* searching the board. For now a search looks only at what a slip shows: the title, the authors' names and the notes
+   (the pinned line too). The search inside the PDFs, through the word index the repository builds, is kept for a fuller
+   search to come, and switched off here: with SEARCH_PDF false the index is never fetched and never read. */
+var SEARCH_PDF=false;
 function fold(v){var t=str(v);try{t=t.normalize('NFKD');}catch(e){}return t.replace(/[\u0300-\u036f]/g,'').toLowerCase();}
 function terms(q){return fold(q).split(/[^a-z0-9]+/).filter(function(t){return t;});}
 /* The words the Board searches for. Until one of them has three letters there is no search: one or two letters keep
@@ -1208,11 +1211,13 @@ function searchTerms(q){var t=terms(q);return t.some(function(x){return x.length
    every paper's text on every keystroke was most of a search's own work. */
 var hayMemo=new Map();
 function boardHay(b){
-  var pdf=hasPdf(b)?b.pdf:null,sig=[b.updatedAt,b.title,b.authors,b.venue,b.year,b.cite,b.pin,b.note,pdf?pdf.path+'|'+pdf.name:'',S.pdfIndexAt||0].join('\u0001');
+  var pdf=SEARCH_PDF&&hasPdf(b)?b.pdf:null,sig=[b.updatedAt,b.title,b.authors,b.pin,b.note,pdf?pdf.path:'',S.pdfIndexAt||0].join('\u0001');
   var m=hayMemo.get(b.id);
   if(!m||m.sig!==sig){
     var entry=pdf&&S.pdfIndex?S.pdfIndex[pdf.path]:null;
-    m={sig:sig,own:fold([b.title,b.authors,b.venue,b.year,b.cite,b.pin,b.note,pdf?pdf.name:''].join(' ')),words:entry&&entry.words?' '+str(entry.words):''};
+    /* the names alone: an affiliation kept in brackets after a name is not shown on the slip, so it is not searched */
+    var names=people(b.authors).map(function(x){return x.name;}).join(' ');
+    m={sig:sig,own:fold([b.title,names,b.pin,b.note].join(' ')),words:entry&&entry.words?' '+str(entry.words):''};
     hayMemo.set(b.id,m);
   }
   return m;
@@ -1258,7 +1263,7 @@ function loadContext(){
     .then(function(x){S.contextBusy=false;if(S.ctxSlot)S.ctxSlot.redraw(x==='same'?'same':'');return !!x;});
 }
 function loadPdfIndex(){
-  if(!Sync.token||S.pdfIndexBusy||(S.pdfIndex&&Date.now()-S.pdfIndexAt<300000)||!boardList().some(hasPdf))return Promise.resolve(false);
+  if(!SEARCH_PDF||!Sync.token||S.pdfIndexBusy||(S.pdfIndex&&Date.now()-S.pdfIndexAt<300000)||!boardList().some(hasPdf))return Promise.resolve(false);
   S.pdfIndexBusy=true;
   return ghData('pdf-index').then(function(d){S.pdfIndex=obj(obj(d).files);S.pdfIndexAt=Date.now();return true;},function(){return false;})
     .then(function(x){S.pdfIndexBusy=false;return x;});
@@ -2144,7 +2149,7 @@ document.addEventListener('dragover',function(ev){
 function viewBoard(){
   var v=h('div');if(waiting(v))return v;
   var all=boardList(),n=all.length;
-  var find=h('input',{type:'search',id:'board-find',placeholder:'Search...','aria-label':'Search titles, authors, notes and PDFs',autocomplete:'off',spellcheck:'false'});
+  var find=h('input',{type:'search',id:'board-find',placeholder:'Search...','aria-label':SEARCH_PDF?'Search titles, authors, notes and PDFs':'Search titles, authors and notes',autocomplete:'off',spellcheck:'false'});
   find.value=S.q;
   var FILTERS=[['all','All',function(){return true;}],['pdf','With a PDF',hasPdf],['notes','With notes',function(b){return !!(str(b.note).trim()||str(b.pin).trim());}],['star','Starred',isStar]];
   var fwrap=h('div',{class:'fwrap'}),menu=h('div',{class:'fmenu',role:'menu',hidden:true});
