@@ -2540,7 +2540,7 @@ function viewLedger(){
     wider.forEach(function(j){wl.append(h('li',null,h('span',{class:'jname'},jmark(j.name,false,arr(j.issns).length?j.issns:[j.issn]),h('span',null,str(j.name))),jtail(j)));});
     b2.append(h('details',{class:'wider'},h('summary',null,count(wider.length,'more journal feeds','more journals feed')+' the stock. A refill visits them after the watched journals, and any of them can win a seat on a Monday.'),wl));
   }
-  if(Object.keys(S.jscores).length)b2.append(h('p',{class:'hint',style:'margin-top:16px'},'The small number beside a journal is its score: roughly papers kept per hundred judged, raised by what you save from it and lowered by what you dismiss. It steers where the stock looks and which papers reach New first. It is not shown on cards.'));
+  if(Object.keys(S.jscores).length)b2.append(h('p',{class:'hint',style:'margin-top:16px'},'The small number beside a journal is its score. It is mostly what you make of its papers: the share you save rather than dismiss, a star counting twice. How many of them the screening model keeps counts too, at half strength. It steers where the stock looks, which journals win seats, and which papers reach New first. It is not shown on cards.'));
   grid.append(b2);
 
   var runs=S.runs.slice().sort(function(a,b){return str(b.at).localeCompare(str(a.at))||str(b.id).localeCompare(str(a.id));});
