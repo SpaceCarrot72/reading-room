@@ -738,10 +738,29 @@ function safeUrl(u){u=str(u).trim();
   if(/^10\.\d{4,9}\/\S+$/.test(u))return 'https://doi.org/'+u;
   return /^https?:\/\//i.test(u)?u:'';}
 function areaFamilies(){return obj(S.profile&&S.profile.areaFamilies);}
+function areaLeaves(name,families,active,ancestors){
+  if(ancestors.indexOf(name)>=0)return {};
+  if(!Object.prototype.hasOwnProperty.call(families,name))return !active||active.has(name)?{[name]:1}:{};
+  var branches=families[name].map(function(child){return areaLeaves(child,families,active,ancestors.concat(name));})
+    .filter(function(branch){return Object.keys(branch).length>0;});
+  var leaves={};
+  branches.forEach(function(branch){Object.keys(branch).forEach(function(leaf){leaves[leaf]=branch[leaf]/branches.length;});});
+  return leaves;
+}
 function activeAreas(names){
-  var out=[],families=areaFamilies();
-  names.forEach(function(name){(families[name]||[name]).forEach(function(a){if(a&&out.indexOf(a)<0)out.push(a);});});
-  return out;
+  var out=new Set(),families=areaFamilies();
+  names.forEach(function(name){if(name)Object.keys(areaLeaves(name,families,null,[])).forEach(function(g){out.add(g);});});
+  return Array.from(out);
+}
+function starterPoints(fields){
+  var pts=Object.fromEntries(fields.map(function(g){return [g,3];})),active=new Set(fields),families=areaFamilies();
+  var children=new Set(Object.values(families).flat());
+  Object.keys(families).forEach(function(root){
+    if(children.has(root))return;
+    var weights=areaLeaves(root,families,active,[]);
+    Object.keys(weights).forEach(function(g){pts[g]=3*weights[g];});
+  });
+  return pts;
 }
 function areas(){
   var a=arr(U.areas).filter(function(x){return typeof x==='string'&&x;});
@@ -2483,12 +2502,7 @@ function viewLedger(){
   var b1=h('section',{class:'block'},h('h2',null,'What it looks for'));
   /* every field, with its share of New: one point for each of its papers on the board, five for a starred one, and three
      to start with, as the morning's run counts them (field_shares in scripts/stock.py) */
-  var fields=genres(),pts={},total=0;
-  fields.forEach(function(g){pts[g]=3;});
-  Object.values(areaFamilies()).forEach(function(children){
-    var active=children.filter(function(g){return fields.indexOf(g)>=0;});
-    active.forEach(function(g){pts[g]=3/active.length;});
-  });
+  var fields=genres(),pts=starterPoints(fields),total=0;
   Object.keys(U.board).forEach(function(id){var b=U.board[id],g=b&&genreOf(b,id);if(g&&pts[g]!=null)pts[g]+=isStar(b)?5:1;});
   fields.forEach(function(g){total+=pts[g];});
   var chips=h('div',{class:'chips'});
