@@ -1544,9 +1544,18 @@ function placeLike(t){
   if(/^(the\s+)?(university of california|university of london|state university of new york|university of texas)( system)?(,?\s*(usa|us|united states|uk|united kingdom))?$/i.test(t))return false;      /* a university system is no one's school */
   return !!t&&t.length<=48&&!/\d/.test(t)&&!/^(department|dept\.?|faculty|school\s+(of|for)|division|program|cent(re|er)|institut[e]?\s+(of|for|f\u00fcr)\s+philosoph|dipartimento|d[\u00e9e]partement|philosophy\b|independent)/i.test(t);
 }
-function byline(a,cls,mode,tail){
-  var p=h('p',{class:cls||'byline'});
-  people(a).forEach(function(x,i){
+/* `most`: on cards and slips a long author list is cut to its first `most` names, and any of the rest with points on
+   the board, then "and N others" (a study with 46 authors made every card in New's row as tall as its own). A paper's
+   page names everyone. */
+var BYLINE_MOST=3;
+function byline(a,cls,mode,tail,most){
+  var p=h('p',{class:cls||'byline'}),all=people(a),list=all,rest=0;
+  if(most&&all.length>most+1){
+    var extra=0;
+    list=all.filter(function(x,i){if(i<most)return true;if(extra<2&&S.lv[authorKey(x.name)]){extra++;return true;}return false;});
+    rest=all.length-list.length;
+  }
+  list.forEach(function(x,i){
     if(i)p.append(', ');
     p.append(x.name);
     var sch=str(obj(S.schools[authorKey(x.name)]).school),dep=str(x.aff).replace(/^\[|\]$/g,'');
@@ -1562,6 +1571,7 @@ function byline(a,cls,mode,tail){
     var chip=lvChip(x.name);
     if(chip)p.append('\u00a0',chip);      /* the score never starts a line */
   });
+  if(rest)p.append(h('span',{class:'others',title:all.map(function(x){return x.name;}).join(', ').slice(0,900)},' and '+rest+' other'+(rest>1?'s':'')));
   if(tail)p.append(p.childNodes.length?', '+tail:tail);
   return p;
 }
@@ -1727,7 +1737,7 @@ function jmark(venue,swatch,issns){
 }
 function entry(p,num,kind,showArea){
   var oa=obj(S.full[p.id]),oaUrl=safeUrl(oa.url);
-  var text=h('div',null,titleEl(p),byline(p.authors),h('p',{class:'cite'},p.venue?jmark(p.venue,true,paperSerials(p)):null,citeLine(p)),
+  var text=h('div',null,titleEl(p),byline(p.authors,null,null,null,BYLINE_MOST),h('p',{class:'cite'},p.venue?jmark(p.venue,true,paperSerials(p)):null,citeLine(p)),
     p.summary?h('p',{class:'summary'},str(p.summary)):null,
     oaUrl?h('p',{class:'open'},h('a',{href:oaUrl,target:'_blank',rel:'noopener'},'Open copy'),oa.version?' ('+str(oa.version)+')':''):null,
     showArea&&p.area?h('span',{class:'tag'},str(p.area)):null);
@@ -1755,7 +1765,7 @@ function sheet(p,num,kind){
   return h('article',{class:'paper',style:jc?'--j:'+jc:null},
     h('div',{class:'paper-head'},h('span',{class:journal.url&&journal.wide?'paper-venue wordmark':'paper-venue'},jmark(p.venue,false,paperSerials(p)),h('span',null,str(p.venue))),h('span',{class:'paper-when'},right)),
     h('h3',{class:'paper-title'},url?h('a',{href:url,target:'_blank',rel:'noopener'},cleanTitle(p.title)):cleanTitle(p.title)),
-    byline(p.authors,'paper-authors','named'),
+    byline(p.authors,'paper-authors','named',null,BYLINE_MOST),
     kind==='reserve'&&p.area?h('p',{class:'paper-type'},str(p.area)):null,
     h('div',{class:'paper-box'},
       p.summary?h('p',{class:'paper-summary'},str(p.summary)):null,
@@ -1917,7 +1927,7 @@ function meter(n){
 function deskEntry(d,num){
   var source=obj(S.papers.find(function(x){return x.id===d.id;})),dv=str(d.venue)||str(source.venue);
   var ids=d.issns||(publicationTitle(source.venue)===publicationTitle(dv)?paperSerials(source):[]);
-  var text=h('div',null,titleEl(d),byline(d.authors),h('p',{class:'cite'},dv?jmark(dv,true,ids):null,str(d.cite)),
+  var text=h('div',null,titleEl(d),byline(d.authors,null,null,null,BYLINE_MOST),h('p',{class:'cite'},dv?jmark(dv,true,ids):null,str(d.cite)),
     d.tag?h('span',{class:'tag'},str(d.tag)):null,
     h('p',{class:'argument'},str(d.argument)));
   var gloss=h('aside',{class:'gloss'},meter(d.severity),h('p',null,str(d.review)));
@@ -1985,7 +1995,7 @@ function slip(b,ci,hit,journal,cover){
   /* a book's subtitle can be dropped from its slip: fitTitles() does so when the whole title would run to a third line */
   var full=cleanTitle(b.title),cut=str(b.form)==='Book'?full.indexOf(': '):-1,title=h('h3',{class:'slip-title'},full);
   if(cut>2){title.setAttribute('data-full',full);title.setAttribute('data-short',full.slice(0,cut));}
-  var count=pageInfo(b),year=str(b.year),meta=(b.authors||year||count)?byline(b.authors,'slip-meta','mark',year):null;
+  var count=pageInfo(b),year=str(b.year),meta=(b.authors||year||count)?byline(b.authors,'slip-meta','mark',year,BYLINE_MOST):null;
   if(meta){
     if(count){
       var book=count.kind==='book';
