@@ -1425,7 +1425,7 @@ var JLEAD_STEPS=[[50,20],[25,15],[15,10]],JLEAD_LEAST=5;
 function isStar(b){return !!(b&&(b.star||b.plus));}
 /* The reader's own names, from data/me.json ({"names": [...]}) in the private repository. The reader is never ranked:
    his papers give him no place among the authors and his school no points. In Keepers, papers he wrote stand in a
-   section of their own, My Stuff, above the rest. */
+   section of their own, My Stuff, below the rest. */
 var MY_STUFF='My Stuff';
 function meKeys(d){var m={};arr(obj(d).names).forEach(function(n){var k=authorKey(str(n));if(k)m[k]=true;});return m;}
 function isMe(name){return !!(S.me&&S.me[authorKey(name)]);}
@@ -2311,8 +2311,8 @@ function viewBoard(){
       if(CLUSTERED[c[0]]){
         /* clustered by genre, in the order of the scheme; a genre with no papers keeps its heading; anything without a genre comes last */
         var scheme=areas().concat(arr(S.profile&&S.profile.genres));
-        var own=c[0]==='done'?function(b){return byMe(b);}:function(){return false;};      /* Keepers puts the reader's own papers first, in My Stuff */
-        (rows.some(function(x){return own(x[0]);})?[MY_STUFF]:[]).concat(genres(),['']).forEach(function(g){
+        var own=c[0]==='done'?function(b){return byMe(b);}:function(){return false;};      /* Keepers puts the reader's own papers last, in My Stuff */
+        genres().concat([''],rows.some(function(x){return own(x[0]);})?[MY_STUFF]:[]).forEach(function(g){
           var mine=rows.filter(function(x){return g===MY_STUFF?own(x[0]):!own(x[0])&&genreOf(x[0])===g;});
           if(!mine.length&&(looking||scheme.indexOf(g)<0))return;      /* only a genre of the scheme keeps an empty heading */
           /* each column folds its own clusters; a cluster folded before Keepers had any was one of To Read's */
