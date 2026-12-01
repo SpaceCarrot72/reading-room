@@ -630,7 +630,7 @@ body[data-view="board"] .footnav{display:flex}
 'use strict';
 
 var AREAS=[];
-var DATA=['papers','desk','issues','runs','journals','profile','user-seed','fulltext','desk-log','logo-catalog','stock-log','spend','journal-scores','context-log','schools','venues','deceased','school-colours','cover-catalog'];
+var DATA=['papers','desk','issues','runs','journals','profile','user-seed','fulltext','desk-log','logo-catalog','stock-log','spend','journal-scores','context-log','schools','venues','deceased','school-colours','cover-catalog','me'];
 var COLS=[['queue','To Read'],['reading','In Use'],['done','Keepers']];      /* the keys are older than the names */
 var GEAR='M10.64 4.93 L10.85 2.47 L13.15 2.47 L13.36 4.93 L16.04 6.04 L17.93 4.45 L19.55 6.07 L17.96 7.96 L19.07 10.64 L21.53 10.85 L21.53 13.15 L19.07 13.36 L17.96 16.04 L19.55 17.93 L17.93 19.55 L16.04 17.96 L13.36 19.07 L13.15 21.53 L10.85 21.53 L10.64 19.07 L7.96 17.96 L6.07 19.55 L4.45 17.93 L6.04 16.04 L4.93 13.36 L2.47 13.15 L2.47 10.85 L4.93 10.64 L6.04 7.96 L4.45 6.07 L6.07 4.45 L7.96 6.04 Z';
 var MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -858,7 +858,7 @@ function genres(){
   boardList().forEach(function(b){var g=genreOf(b);if(g&&!seen[g]){seen[g]=true;extra.push(g);}});
   /* sections go in order of how many Keepers each has, the fullest first; level ones keep the order above */
   var kept={};
-  Object.keys(U.board).forEach(function(id){var b=U.board[id];if(b&&colKey(b)==='done'){var g=genreOf(b,id);kept[g]=(kept[g]||0)+1;}});
+  Object.keys(U.board).forEach(function(id){var b=U.board[id];if(b&&colKey(b)==='done'&&!byMe(b)){var g=genreOf(b,id);kept[g]=(kept[g]||0)+1;}});      /* the reader's own papers stand apart, in My Stuff */
   return out.concat(extra.sort(function(a,b){return a.localeCompare(b);})).map(function(g,i){return [g,i];})
     .sort(function(a,b){return (kept[b[0]]||0)-(kept[a[0]]||0)||a[1]-b[1];}).map(function(x){return x[0];});
 }
@@ -1423,6 +1423,13 @@ function leadSize(lv,steps,least){
    once 25 have, twenty once 50 have. */
 var JLEAD_STEPS=[[50,20],[25,15],[15,10]],JLEAD_LEAST=5;
 function isStar(b){return !!(b&&(b.star||b.plus));}
+/* The reader's own names, from data/me.json ({"names": [...]}) in the private repository. The reader is never ranked:
+   his papers give him no place among the authors and his school no points. In Keepers, papers he wrote stand in a
+   section of their own, My Stuff, above the rest. */
+var MY_STUFF='My Stuff';
+function meKeys(d){var m={};arr(obj(d).names).forEach(function(n){var k=authorKey(str(n));if(k)m[k]=true;});return m;}
+function isMe(name){return !!(S.me&&S.me[authorKey(name)]);}
+function byMe(b){return people(obj(b).authors).some(function(x){return isMe(x.name);});}
 /* What a paper adds to each of its authors' levels: one in To Read, two in In Use or Keepers, and two more if starred. */
 var LEVEL_QUEUE=1,LEVEL_SHELF=2,LEVEL_STAR=2;
 function levelGain(b){return (colKey(b)==='queue'?LEVEL_QUEUE:LEVEL_SHELF)+(isStar(b)?LEVEL_STAR:0);}
@@ -1431,7 +1438,7 @@ function levels(){
   Object.keys(U.board).forEach(function(id){
     var b=U.board[id];if(!b)return;
     var gain=levelGain(b);
-    people(b.authors).forEach(function(x){var k=authorKey(x.name);if(k)m[k]=(m[k]||0)+gain;});
+    people(b.authors).forEach(function(x){var k=authorKey(x.name);if(k&&!isMe(x.name))m[k]=(m[k]||0)+gain;});
   });
   return m;
 }
@@ -1507,7 +1514,7 @@ function campusOf(s){s=uncapsSchool(str(s));var t=s.trim();for(var i=0;i<SAME_SC
 function oneCampus(people){Object.keys(people).forEach(function(k){var r=people[k];if(r&&r.school&&campusOf(r.school)!==r.school)people[k]=Object.assign({},r,{school:campusOf(r.school)});});return people;}
 function schoolsOf(b){
   var out=[];
-  people(obj(b).authors).forEach(function(x){var s=str(obj(S.schools[authorKey(x.name)]).school);if(s&&out.indexOf(s)<0)out.push(s);});
+  people(obj(b).authors).forEach(function(x){if(isMe(x.name))return;var s=str(obj(S.schools[authorKey(x.name)]).school);if(s&&out.indexOf(s)<0)out.push(s);});
   return out;
 }
 /* every school's points, as on the schools' list: one for each paper by its people, five for a starred one */
@@ -2304,8 +2311,9 @@ function viewBoard(){
       if(CLUSTERED[c[0]]){
         /* clustered by genre, in the order of the scheme; a genre with no papers keeps its heading; anything without a genre comes last */
         var scheme=areas().concat(arr(S.profile&&S.profile.genres));
-        genres().concat(['']).forEach(function(g){
-          var mine=rows.filter(function(x){return genreOf(x[0])===g;});
+        var own=c[0]==='done'?function(b){return byMe(b);}:function(){return false;};      /* Keepers puts the reader's own papers first, in My Stuff */
+        (rows.some(function(x){return own(x[0]);})?[MY_STUFF]:[]).concat(genres(),['']).forEach(function(g){
+          var mine=rows.filter(function(x){return g===MY_STUFF?own(x[0]):!own(x[0])&&genreOf(x[0])===g;});
           if(!mine.length&&(looking||scheme.indexOf(g)<0))return;      /* only a genre of the scheme keeps an empty heading */
           /* each column folds its own clusters; a cluster folded before Keepers had any was one of To Read's */
           var fk=c[0]+'|'+g,open=shut.indexOf(fk)<0&&!(c[0]==='queue'&&shut.indexOf(g)>=0);
@@ -3222,7 +3230,7 @@ window.setInterval(checkMorningFeed,60000);
 function applyData(d){
   S.papers=arr(d[0]);S.desk=arr(d[1]);S.issues=arr(d[2]);S.runs=arr(d[3]);S.journals=d[4];S.jmap=null;S.profile=d[5];S.seed=d[6];U=normUser(U);
   S.full=obj(d[7]);S.desklog=arr(d[8]);
-  artworkIndex=buildArtworkIndex(d[9]);coverIndex=buildCoverIndex(d[18]);
+  artworkIndex=buildArtworkIndex(d[9]);coverIndex=buildCoverIndex(d[18]);S.me=meKeys(d[19]);
   S.stocklog=arr(d[10]);S.spend=obj(d[11]);S.jscores=obj(obj(d[12]).journals);S.ctxlog=arr(d[13]);S.schools=oneCampus(obj(obj(d[14]).people));S.venues=obj(obj(d[15]).papers);S.pages=obj(obj(d[15]).pages);S.pageOverrides=obj(obj(d[15]).pageOverrides);S.reviewedPages=obj(obj(d[15]).reviewedPages);S.dead={};Object.keys(obj(obj(d[16]).people)).forEach(function(n){var k=authorKey(n);if(k)S.dead[k]=true;});S.colours={};Object.keys(obj(obj(d[17]).schools)).forEach(function(n){var c=str(obj(d[17]).schools[n]);if(/^#[0-9a-f]{6}$/i.test(c))S.colours[publicationTitle(n)]=c;});
 }
 function parseStored(k){try{return JSON.parse(lsGet(k)||'null');}catch(e){return null;}}
