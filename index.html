@@ -1508,6 +1508,31 @@ function journalKeyOf(b){
   var row=matchArtwork(v,b.issns);
   return venueKey(row&&row.title?row.title:v);
 }
+/* Familiar short forms for the journal leaderboard, used only if the full title takes three or more lines. */
+var JOURNAL_ABBR={
+  __proto__:null,
+  'american philosophical quarterly':'APQ',
+  'australasian journal of philosophy':'AJP',
+  'british journal for the history of philosophy':'BJHP',
+  'british journal for the philosophy of science':'BJPS',
+  'british journal of aesthetics':'BJA',
+  'bulletin of symbolic logic':'BSL',
+  'canadian journal of philosophy':'CJP',
+  'economics and philosophy':'E&P',
+  'european journal of philosophy':'EJP',
+  'european journal of political theory':'EJPT',
+  'journal of aesthetics and art criticism':'JAAC',
+  'journal of ethics and social philosophy':'JESP',
+  'journal of philosophical logic':'JPL',
+  'journal of political philosophy':'JPP',
+  'journal of symbolic logic':'JSL',
+  'journal of the history of philosophy':'JHP',
+  'pacific philosophical quarterly':'PPQ',
+  'philosophy and phenomenological research':'PPR',
+  'philosophy and public affairs':'PPA',
+  'review of symbolic logic':'RSL',
+  'southern journal of philosophy':'SJP'
+};
 function journalLeaders(){
   var by={},lv={};
   boardList().forEach(function(b){
@@ -2162,15 +2187,22 @@ function fitBylines(root){
   var tall=ps.map(function(p){var hgt=p.getBoundingClientRect().height;return hgt>0&&hgt>(parseFloat(getComputedStyle(p).lineHeight)||21)*1.6;});      /* read together, then written together */
   ps.forEach(function(p,i){if(tall[i])p.classList.add('tight');});
 }
-window.addEventListener('resize',function(){      /* a wider or narrower column changes how many lines a title takes */
+function refitBoard(){      /* a wider or narrower column changes how many lines a title takes */
   if(S.view!=='board'||S.fitting)return;
   S.fitting=requestAnimationFrame(function(){S.fitting=0;fitTitles(document.querySelector('.board'),true);fitLead();});
-});
+}
+window.addEventListener('resize',refitBoard);
+if(document.fonts)document.fonts.addEventListener('loadingdone',refitBoard);
 /* On a wide window the leaderboard is a column that stays in sight, shown whole, with no scroll bar of its own. One
    taller than the window scrolls with the page until its foot is in sight, and stays there: its top is set that far
    above the window's. `at` is where the list was scrolled across before a redraw (the narrow window's row). */
 function fitLead(at){
   var a=document.querySelector('.lead');if(!a)return;
+  var titles=Array.prototype.slice.call(a.querySelectorAll('[data-journal-abbr]'));
+  /* Measure the original titles together, including when resizing back to a layout where they fit. */
+  titles.forEach(function(el){if(el.textContent!==el.title)el.textContent=el.title;});
+  var long=titles.filter(function(el){return el.getBoundingClientRect().height>parseFloat(getComputedStyle(el).lineHeight)*2.5;});
+  long.forEach(function(el){el.textContent=el.dataset.journalAbbr;});
   var want=window.matchMedia('(min-width:1280px)').matches?Math.min(0,window.innerHeight-a.offsetHeight)+'px':'';
   if(a.style.top!==want)a.style.top=want;
   if(a.style.maxHeight)a.style.maxHeight='';
@@ -2258,10 +2290,10 @@ function viewBoard(){
     var ol=h('ol');
     ol.addEventListener('scroll',function(){S.leadAt=[ol.scrollLeft,ol.scrollTop];},{passive:true});
     if(journals)top.forEach(function(r){
-      var on=S.bj===r.key;
+      var on=S.bj===r.key,abbr=JOURNAL_ABBR[r.key]||JOURNAL_ABBR[venueKey(r.name)];
       var bt=h('button',{type:'button','aria-pressed':String(on),'aria-label':r.name+', '+r.lv+(r.lv===1?' point':' points')+'. '+(on?'Show every paper again':'Show only its papers')},
         h('span',{class:'rk'},String(r.rank)),
-        h('span',{class:'who'},h('span',{class:'nm'},r.name),h('span',{class:'sc'},r.n+(r.n===1?' paper':' papers')+(r.stars?', '+r.stars+' starred':''))),
+        h('span',{class:'who'},h('span',{class:'nm',title:abbr?r.name:null,'data-journal-abbr':abbr},r.name),h('span',{class:'sc'},r.n+(r.n===1?' paper':' papers')+(r.stars?', '+r.stars+' starred':''))),
         h('span',{class:'lv',style:r.colour&&!on?'background:'+r.colour+';color:'+inkOn(r.colour):null},'+ '+r.lv));      /* in the journal's own colour */
       bt.addEventListener('click',function(){S.bj=on?'':r.key;draw();});
       ol.append(h('li',null,bt));
