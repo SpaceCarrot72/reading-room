@@ -958,13 +958,26 @@ function same(a,b){
   function strip(u){var o={};for(var k in u)if(k!=='updatedAt')o[k]=u[k];return JSON.stringify(o);}
   return strip(a)===strip(b);
 }
+/* Over 1 MB the contents API sends a file's sha with no content (encoding "none"); the blob API sends it whole, up
+   to 100 MB, by that same sha. The sha is taken only once the notes have been read: a sha without the notes it
+   belongs to would let the next save replace them with this browser's copy. */
+function userBlob(j){
+  if(j.encoding!=='none'&&str(j.content))return Promise.resolve(str(j.content));
+  return fetch('https://api.github.com/repos/'+Sync.repo+'/git/blobs/'+str(j.sha),{headers:ghHeaders(false),cache:'no-store'}).then(function(r){
+    if(!r.ok)throw {status:r.status};
+    return r.json().then(function(b){return str(b&&b.content);});
+  });
+}
 function pull(){
   return ghKept('user.json',true).then(function(r){
     if(r.status===404){Sync.sha=null;return null;}
     if(!r.ok)throw {status:r.status};
     return r.json().then(function(j){
-      Sync.sha=j.sha;Sync.pulled=Date.now();
-      try{return normUser(JSON.parse(dec(str(j.content))));}catch(e){throw {status:'parse'};}
+      return userBlob(j).then(function(b64){
+        var u;try{u=normUser(JSON.parse(dec(b64)));}catch(e){throw {status:'parse'};}
+        Sync.sha=j.sha;Sync.pulled=Date.now();
+        return u;
+      });
     });
   });
 }
