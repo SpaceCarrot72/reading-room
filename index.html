@@ -1680,7 +1680,9 @@ function byline(a,cls,mode,tail,most){
   list.forEach(function(x,i){
     if(i)p.append(', ');
     p.append(x.name);
-    var sch=str(obj(S.schools[authorKey(x.name)]).school),dep=str(x.aff).replace(/^\[|\]$/g,'');
+    var current=obj(S.schools[authorKey(x.name)]),sch=str(current.school);
+    /* A deliberately empty affiliation overrides the school listed on the paper. */
+    var dep=current.via==='hand'&&current.school===''?'':str(x.aff).replace(/^\[|\]$/g,'');
     if(mode){
       var names=sch?[sch]:dep.split(/\s*;\s*/).filter(placeLike).map(campusOf);
       Array.from(new Set(names)).forEach(function(n,i){
