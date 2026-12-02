@@ -3262,6 +3262,15 @@ function showMorningNotice(message){
   morningNotice=message;
   if(S.view==='new')schedule();else forgetKept();      /* New is drawn afresh with it */
 }
+/* The PDFs are kept in the private repository until they pass 2 GB, when keeping them in Google Drive is the plan
+   (idea 3 in the Reading Room ideas doc). The page knows each attached PDF's size; past 2 GB it says so, once a week. */
+var PDF_STORAGE_LIMIT=2*1024*1024*1024,PDF_STORAGE_KEY='rr.pdfStorageSaid';
+function checkPdfStorage(){
+  var total=0;Object.keys(U.board||{}).forEach(function(id){var b=U.board[id];if(hasPdf(b))total+=Number(b.pdf.size)||0;});
+  if(total<PDF_STORAGE_LIMIT||Date.now()-(+lsGet(PDF_STORAGE_KEY)||0)<7*86400000)return;
+  lsSet(PDF_STORAGE_KEY,String(Date.now()));
+  offer('Your PDFs now take '+(total/1073741824).toFixed(1)+' GB in the repository, past the 2 GB set for moving them to Google Drive. It is idea 3 in the Reading Room ideas doc.',[{label:'OK',quiet:true,fn:function(){}}]);
+}
 async function checkMorningFeed(){
   if(!S.ready||!Sync.token||!Sync.repo||document.visibilityState!=='visible'||morningBusy)return;
   var clock=new Date(),today=clock.toISOString().slice(0,10);
@@ -3363,7 +3372,7 @@ function start(){
       var was=S.ready;S.ready=true;
       /* the first view of a visit that had no saved copy, new notes, and Settings, which says where the sync stands */
       if(!was||differs||S.view==='settings')render(true);
-      checkMorningFeed();loadContext();return loadLogos();});
+      checkMorningFeed();checkPdfStorage();loadContext();return loadLogos();});
   });
 }
 
