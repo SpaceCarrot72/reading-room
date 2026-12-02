@@ -643,7 +643,7 @@ var S={ready:false,failed:false,failMsg:'',nodata:false,dataAt:0,seed:null,logos
 var U=blankUser();
 var schoolMarks=new Map();
 var artworkIndex=buildArtworkIndex([]),artworkBySha=new Map(),coverIndex={ids:{},titles:{}};
-var Sync={repo:'',token:'',sha:null,state:'local',msg:'',timer:0,busy:false,again:false,pulled:0};
+var Sync={repo:'',token:'',sha:null,state:'local',msg:'',timer:0,busy:false,again:false,pulled:0,acted:Date.now(),checking:null,pageTag:''};
 
 function blankForm(){return {cite:'',title:'',authors:'',venue:'',year:'',url:'',area:''};}
 function blankUser(){return {version:1,areas:null,threads:null,threadsAt:'',board:{},gone:{},dismissed:{},updatedAt:''};}
@@ -1061,7 +1061,34 @@ function boardDoc(p,from){
     year:p.year||str(p.date).slice(0,4)||'',url:safeUrl(p.url),column:'queue',note:'',
     order:Date.now(),addedAt:now(),updatedAt:now(),from:from,area:genreOf(p,p.id)};
 }
-function save(p,from){
+/* A save or dismissal made after half an hour or more without one, and without a fresh read of the notes, first
+   asks GitHub what has changed: the notes, merged in, so the decision lands on what other devices did meanwhile;
+   and the page itself, so a tab left open on an old version is reloaded once the decision is saved. If GitHub
+   cannot be reached the decision goes ahead; a save that meets newer notes is merged then (put). */
+var STALE_AFTER=30*60000;
+function stale(){return !!(Sync.token&&Sync.repo)&&Date.now()-Math.max(Sync.acted,Sync.pulled||0)>=STALE_AFTER;}
+function pageTag(){
+  return fetch(location.pathname,{method:'HEAD',cache:'no-store'}).then(function(r){return r.ok?str(r.headers.get('ETag')||r.headers.get('Last-Modified')):'';}).catch(function(){return '';});
+}
+function fresh(act){
+  if(Sync.checking){Sync.checking=Sync.checking.then(act);return;}
+  if(!stale()){Sync.acted=Date.now();act();return;}
+  toast('Checking for changes from your other devices…');
+  Sync.checking=Promise.all([pull().catch(function(){return null;}),pageTag()]).then(function(got){
+    var remote=got[0],tag=got[1];
+    if(remote&&!same(remote,U)){U=merge(U,remote);cacheUser();S.lv=levels();schedule();}
+    Sync.acted=Date.now();act();
+    if(tag&&Sync.pageTag&&tag!==Sync.pageTag){
+      toast('The Reading Room has been updated. Reloading once your change is saved…');
+      return pushNow().then(function(){location.reload();});
+    }
+  }).then(function(){Sync.checking=null;},function(){Sync.checking=null;});
+}
+function save(p,from){fresh(function(){
+  if(U.board[p.id]){toast('Already on the Board, saved on another device.');if(!placeNew())schedule();return;}
+  saveNow(p,from);
+});}
+function saveNow(p,from){
   U.board[p.id]=boardDoc(p,from);delete U.gone[p.id];S.lv=levels();
   var said=people(p.authors).slice(0,3).map(function(x){return x.name+' is now level '+S.lv[authorKey(x.name)];});
   changed(true);if(!placeNew())schedule();      /* the notes are saved as before; New is put right in place, or drawn again */
@@ -1076,9 +1103,10 @@ function trashIcon(){
   v.style.verticalAlign='-2px';return v;
 }
 function unsave(id){if(!U.board[id])return;delete U.board[id];U.gone[id]=now();S.lv=levels();changed(true);if(!placeNew())schedule();toast('Taken off the Board');}
-function dismiss(p,flag){
+function dismiss(p,flag){fresh(function(){dismissNow(p,flag);});}
+function dismissNow(p,flag){
   U.dismissed[p.id]={v:!!flag,at:now()};changed(true);if(!placeNew())schedule();
-  if(flag)offer('Dismissed.',[{label:'Undo',fn:function(){dismiss(p,false);}}]);
+  if(flag)offer('Dismissed.',[{label:'Undo',fn:function(){dismissNow(p,false);}}]);
   else toast(flag?'Dismissed':'Restored');
 }
 function move(id,col,shown){if(!U.board[id])return;U.board[id].column=col;U.board[id].updatedAt=now();changed(shown);}
@@ -3025,6 +3053,7 @@ window.addEventListener('hashchange',function(){
   /* coming back from a paper, return to where the reader was: the same card on New, the same place on the Board */
   window.scrollTo(0,was==='paper'&&S.view!=='paper'&&S.back&&S.back.view===S.view?S.back.y:0);
 });
+pageTag().then(function(t){Sync.pageTag=t;});      /* the version of the page this tab is running */
 document.addEventListener('visibilitychange',function(){
   checkMorningFeed();
   if(document.visibilityState!=='visible'||!Sync.token||Sync.busy||S.sheet)return;
