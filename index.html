@@ -308,6 +308,11 @@ body[data-view="signin"] .mast,body[data-view="signin"] .footnav{display:none}
 /* a milestone's lozenge sits left of the star and the PDF button, unboxed; pressed or hovered, it says why */
 .miledot{position:absolute;top:9px;right:42px;width:26px;height:26px;display:grid;place-items:center;padding:0 0 1px;border:0;background:none;color:var(--j,var(--ink));font:400 13px/1 var(--ui);cursor:help}
 .slip.has-pdf .miledot{right:74px}
+/* why it is a milestone: a small panel under the buttons, inside the slip, shown on hover or on a tap of the lozenge */
+.miletip{display:none;position:absolute;top:40px;right:10px;z-index:3;width:max-content;max-width:min(300px,calc(100% - 20px));padding:8px 11px;background:var(--sheet);border:1px solid var(--rule);border-left:3px solid var(--j,var(--ink-soft));border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.14);color:var(--ink);font:400 13px/1.45 var(--ui);text-align:left;cursor:default}
+.miletip.open{display:block}
+@media (hover:hover){.miledot:hover+.miletip{display:block}}
+:root[data-theme="dark"] .miletip{background:var(--well);box-shadow:0 4px 16px rgba(0,0,0,.45)}
 .pdfdot:hover{border-color:var(--ink-soft);color:var(--ink)}
 .plus[aria-pressed="true"]{background:var(--j,var(--solid));border-color:var(--j,var(--solid));color:#fff}
 /* a starred slip has the search bar's ground in place of white; its top edge keeps the journal's colour */
@@ -1789,6 +1794,13 @@ function coverOf(b){
 /* A milestone: a work its own community takes as a milestone event in its history, listed by hand in
    data/milestones.json under the id of its board entry, with the community and a line on why. */
 function milestoneOf(id){var m=obj(S.mile[str(id)]);return str(m.reason).trim()||str(m.community).trim()?m:null;}
+/* an open reason closes on a second tap of its lozenge, on a tap anywhere else, or on Escape */
+function closeMileTips(){Array.prototype.forEach.call(document.querySelectorAll('.miletip.open'),function(t){t.classList.remove('open');var b=t.previousElementSibling;if(b)b.setAttribute('aria-expanded','false');});}
+document.addEventListener('click',function(ev){      /* that tap only closes it: it does not also open a paper */
+  if(ev.target.closest&&ev.target.closest('.miledot,.miletip'))return;
+  if(document.querySelector('.miletip.open')){closeMileTips();ev.preventDefault();ev.stopPropagation();}
+},true);
+document.addEventListener('keydown',function(ev){if(ev.key==='Escape')closeMileTips();});
 function milestoneTip(m){var c=str(m.community).trim(),r=str(m.reason).trim();return 'Milestone'+(c?' in '+c:'')+(r?'. '+r:'');}
 function collectionArtwork(row,dir){
   if(!row||!row.file||!/^[-a-z0-9]+\.webp$/.test(row.file)||!/^[a-f0-9]{40}$/.test(row.sha))return {};
@@ -2167,9 +2179,13 @@ function slip(b,ci,hit,journal,cover){
   if(meta)e.setAttribute('aria-describedby',meta.id);
   if(mile){
     var tip=milestoneTip(mile);
-    var md=h('button',{class:'miledot',type:'button','aria-label':tip,title:tip,onclick:function(ev){ev.stopPropagation();toast(tip);}},'\u25C6');
-    md.addEventListener('keydown',function(ev){ev.stopPropagation();});
-    plus.before(md);e.classList.add('mile');
+    var mtip=h('span',{class:'miletip',role:'tooltip'},tip);
+    var md=h('button',{class:'miledot',type:'button','aria-label':tip,'aria-expanded':'false',onclick:function(ev){
+      ev.stopPropagation();var on=!mtip.classList.contains('open');closeMileTips();
+      if(on){mtip.classList.add('open');md.setAttribute('aria-expanded','true');}}},'\u25C6');
+    md.addEventListener('keydown',function(ev){ev.stopPropagation();if(ev.key==='Escape')closeMileTips();});
+    mtip.addEventListener('click',function(ev){ev.stopPropagation();closeMileTips();});
+    plus.before(md,mtip);e.classList.add('mile');
   }
   /* a slip is moved to another column by dragging it, or from the paper's own page; an attached PDF opens from the round button beside the star */
   if(hasPdf(b)){
