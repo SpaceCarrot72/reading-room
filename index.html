@@ -63,7 +63,7 @@
 /* text in a journal's colour is lifted toward the ink, so a navy or a maroon can still be read on the dark ground */
 :root[data-theme="dark"] .paper-why,:root[data-theme="dark"] .paper .open-copy,:root[data-theme="dark"] .entry .gloss,
 :root[data-theme="dark"] .entry .open a{color:color-mix(in srgb,var(--j,var(--desk)) 55%,var(--ink))}
-:root[data-theme="dark"] .slip-title.mile::before,:root[data-theme="dark"] .mile-mark{color:color-mix(in srgb,var(--j,var(--ink)) 60%,var(--ink))}
+:root[data-theme="dark"] .miledot,:root[data-theme="dark"] .mile-mark{color:color-mix(in srgb,var(--j,var(--ink)) 60%,var(--ink))}
 :root[data-theme="dark"] .entry .gloss{border-left-color:color-mix(in srgb,var(--j,var(--desk)) 70%,var(--ink))}
 /* journals' marks and schools' crests sit on a small light plate, as they would on a white page */
 :root[data-theme="dark"] .jlogo{background:var(--plate);padding:3px 5px;border-radius:4px}
@@ -153,10 +153,9 @@ a.btn{text-decoration:none;display:inline-block}
 .slip:hover{border-color:var(--ink-soft)}
 .slip.dragging{opacity:.4}
 .slip-title{font:400 18px/1.24 var(--display);margin:0}
-/* a milestone of its community: a small lozenge before the title, in the slip's colour */
-.slip-title.mile::before,.mile-mark{content:"\25C6";display:inline-block;font:400 8px/1 var(--ui);vertical-align:.42em;margin-right:6px;color:var(--j,var(--ink))}
+/* a milestone of its community: a lozenge in the slip's colour, on the paper's own page before the line that says why */
+.mile-mark{display:inline-block;font:400 10px/1 var(--ui);vertical-align:.12em;margin-right:3px;color:var(--j,var(--ink))}
 .pmile{margin:8px 0 0;font-size:13px;line-height:1.45;color:var(--ink-soft)}
-.pmile .mile-mark{vertical-align:.2em;margin-right:2px}
 .slip-meta{margin:7px 0 0;color:var(--ink-soft);font-size:12.5px;line-height:1.4}
 /* the crest sheet and its size are written into a rule of their own (setSchoolMarks) */
 .school-mark{display:inline-block;width:1.45em;height:1.45em;vertical-align:-.34em;background-position:var(--school-position);background-repeat:no-repeat}
@@ -300,10 +299,15 @@ body[data-view="signin"] .mast,body[data-view="signin"] .footnav{display:none}
 .slip{position:relative;border-radius:10px;border-top:4px solid var(--j,var(--rule))}
 .slip-gap{float:right;width:32px;height:21px}      /* as wide as the star and its margin, and as tall as it reaches below the top of the words */
 .slip.has-pdf .slip-gap{width:64px}
+.slip.mile .slip-gap{width:64px}
+.slip.mile.has-pdf .slip-gap{width:96px}
 .plus{position:absolute;top:9px;right:10px;width:26px;height:26px;display:grid;place-items:center;padding:0 0 1px;border:1px solid var(--rule);border-radius:50%;background:var(--sheet);color:var(--ink-soft);font:500 17px/1 var(--ui);cursor:pointer}
 .plus:hover{border-color:var(--ink-soft);color:var(--ink)}
 .pdfdot{position:absolute;top:9px;right:42px;width:26px;height:26px;display:grid;place-items:center;padding:0;border:1px solid var(--rule);border-radius:50%;background:var(--sheet);color:var(--ink-soft);cursor:pointer}
 .pdfdot svg{width:18px;height:18px;display:block}
+/* a milestone's lozenge sits left of the star and the PDF button, unboxed; pressed or hovered, it says why */
+.miledot{position:absolute;top:9px;right:42px;width:26px;height:26px;display:grid;place-items:center;padding:0 0 1px;border:0;background:none;color:var(--j,var(--ink));font:400 13px/1 var(--ui);cursor:help}
+.slip.has-pdf .miledot{right:74px}
 .pdfdot:hover{border-color:var(--ink-soft);color:var(--ink)}
 .plus[aria-pressed="true"]{background:var(--j,var(--solid));border-color:var(--j,var(--solid));color:#fff}
 /* a starred slip has the search bar's ground in place of white; its top edge keeps the journal's colour */
@@ -2133,7 +2137,6 @@ function slip(b,ci,hit,journal,cover){
   var full=cleanTitle(b.title),cut=str(b.form)==='Book'?full.indexOf(': '):-1,title=h('h3',{class:'slip-title'},full);
   if(cut>2){title.setAttribute('data-full',full);title.setAttribute('data-short',full.slice(0,cut));}
   var mile=milestoneOf(b.id);
-  if(mile){title.classList.add('mile');title.setAttribute('data-tip',milestoneTip(mile));title.title=milestoneTip(mile);}
   var count=pageInfo(b),year=str(b.year),meta=(b.authors||year||count)?byline(b.authors,'slip-meta','mark',year,BYLINE_MOST):null;
   if(meta){
     if(count){
@@ -2162,11 +2165,17 @@ function slip(b,ci,hit,journal,cover){
     str(b.pin).trim()?h('p',{class:'slip-note'},str(b.pin).trim()):null,      /* the line written for the Board; the notes stay on the paper's page */
     hit===2?h('p',{class:'slip-hit'},'Found in the PDF'):null);
   if(meta)e.setAttribute('aria-describedby',meta.id);
+  if(mile){
+    var tip=milestoneTip(mile);
+    var md=h('button',{class:'miledot',type:'button','aria-label':tip,title:tip,onclick:function(ev){ev.stopPropagation();toast(tip);}},'\u25C6');
+    md.addEventListener('keydown',function(ev){ev.stopPropagation();});
+    plus.before(md);e.classList.add('mile');
+  }
   /* a slip is moved to another column by dragging it, or from the paper's own page; an attached PDF opens from the round button beside the star */
   if(hasPdf(b)){
     var pdf=h('button',{class:'pdfdot',type:'button','aria-label':'Open the PDF of '+str(b.title),title:'Open the PDF',onclick:function(ev){ev.stopPropagation();openPdf(b.id);}},pdfIcon());
     pdf.addEventListener('keydown',function(ev){ev.stopPropagation();});
-    plus.before(pdf);e.classList.add('has-pdf');
+    plus.before(pdf);e.classList.add('has-pdf');      /* after the lozenge, if there is one: the two sit in that order */
   }
   e.addEventListener('click',function(){openPaper(b.id,S.boardIds);});
   e.addEventListener('keydown',function(ev){if(ev.target===e&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();openPaper(b.id,S.boardIds);}});
@@ -2188,9 +2197,8 @@ function fitTitles(root,again){
   ts.forEach(function(t){var whole=t.getAttribute('data-full');if(t.textContent!==whole)t.textContent=whole;t.setAttribute('data-fit',at);});
   var long=ts.map(function(t){var line=parseFloat(getComputedStyle(t).lineHeight)||22;return t.getBoundingClientRect().height>line*2.5;});
   ts.forEach(function(t,i){
-    var tip=t.getAttribute('data-tip');      /* a milestone's line is kept on its title */
-    if(long[i]){t.textContent=t.getAttribute('data-short');t.title=t.getAttribute('data-full')+(tip?'\n'+tip:'');}
-    else if(tip)t.title=tip;else t.removeAttribute('title');
+    if(long[i]){t.textContent=t.getAttribute('data-short');t.title=t.getAttribute('data-full');}
+    else t.removeAttribute('title');
   });
 }
 /* A card on New names each author's school beside its crest. When that would take the author line past one line, the
