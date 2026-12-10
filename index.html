@@ -63,6 +63,7 @@
 /* text in a journal's colour is lifted toward the ink, so a navy or a maroon can still be read on the dark ground */
 :root[data-theme="dark"] .paper-why,:root[data-theme="dark"] .paper .open-copy,:root[data-theme="dark"] .entry .gloss,
 :root[data-theme="dark"] .entry .open a{color:color-mix(in srgb,var(--j,var(--desk)) 55%,var(--ink))}
+:root[data-theme="dark"] .slip-title.mile::before,:root[data-theme="dark"] .mile-mark{color:color-mix(in srgb,var(--j,var(--ink)) 60%,var(--ink))}
 :root[data-theme="dark"] .entry .gloss{border-left-color:color-mix(in srgb,var(--j,var(--desk)) 70%,var(--ink))}
 /* journals' marks and schools' crests sit on a small light plate, as they would on a white page */
 :root[data-theme="dark"] .jlogo{background:var(--plate);padding:3px 5px;border-radius:4px}
@@ -152,6 +153,10 @@ a.btn{text-decoration:none;display:inline-block}
 .slip:hover{border-color:var(--ink-soft)}
 .slip.dragging{opacity:.4}
 .slip-title{font:400 18px/1.24 var(--display);margin:0}
+/* a milestone of its community: a small lozenge before the title, in the slip's colour */
+.slip-title.mile::before,.mile-mark{content:"\25C6";display:inline-block;font:400 8px/1 var(--ui);vertical-align:.42em;margin-right:6px;color:var(--j,var(--ink))}
+.pmile{margin:8px 0 0;font-size:13px;line-height:1.45;color:var(--ink-soft)}
+.pmile .mile-mark{vertical-align:.2em;margin-right:2px}
 .slip-meta{margin:7px 0 0;color:var(--ink-soft);font-size:12.5px;line-height:1.4}
 /* the crest sheet and its size are written into a rule of their own (setSchoolMarks) */
 .school-mark{display:inline-block;width:1.45em;height:1.45em;vertical-align:-.34em;background-position:var(--school-position);background-repeat:no-repeat}
@@ -630,7 +635,7 @@ body[data-view="board"] .footnav{display:flex}
 'use strict';
 
 var AREAS=[];
-var DATA=['papers','desk','issues','runs','journals','profile','user-seed','fulltext','desk-log','logo-catalog','stock-log','spend','journal-scores','context-log','schools','venues','deceased','school-colours','cover-catalog','me'];
+var DATA=['papers','desk','issues','runs','journals','profile','user-seed','fulltext','desk-log','logo-catalog','stock-log','spend','journal-scores','context-log','schools','venues','deceased','school-colours','cover-catalog','me','milestones'];
 var COLS=[['queue','To Read'],['reading','In Use'],['done','Keepers']];      /* the keys are older than the names */
 var GEAR='M10.64 4.93 L10.85 2.47 L13.15 2.47 L13.36 4.93 L16.04 6.04 L17.93 4.45 L19.55 6.07 L17.96 7.96 L19.07 10.64 L21.53 10.85 L21.53 13.15 L19.07 13.36 L17.96 16.04 L19.55 17.93 L17.93 19.55 L16.04 17.96 L13.36 19.07 L13.15 21.53 L10.85 21.53 L10.64 19.07 L7.96 17.96 L6.07 19.55 L4.45 17.93 L6.04 16.04 L4.93 13.36 L2.47 13.15 L2.47 10.85 L4.93 10.64 L6.04 7.96 L4.45 6.07 L6.07 4.45 L7.96 6.04 Z';
 var MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
@@ -639,7 +644,7 @@ var TENS=['','','twenty','thirty','forty','fifty','sixty','seventy','eighty','ni
 
 var S={ready:false,failed:false,failMsg:'',nodata:false,dataAt:0,seed:null,logos:{},logoColor:{},logoWide:{},logoSha:{},logoKeep:{},logoWait:null,logoNote:'',lv:{},pop:{},outArmed:false,papers:[],desk:[],issues:[],runs:[],journals:null,profile:null,full:{},desklog:[],stocklog:[],spend:{},jscores:{},q:'',pdfIndex:null,pdfIndexAt:0,pdfIndexBusy:false,pdfBusy:{},
   view:'new',issue:null,showDismissed:false,adding:false,filling:false,
-  form:blankForm(),threads:null,raf:0,stale:false,sheet:null,deck:null,deckAt:{},deckIds:[],boardIds:[],paper:null,back:null,tab:null,auto:null,drag:null,schools:{},venues:{},pages:{},pageOverrides:{},reviewedPages:{},bl:'any',dead:{},colours:{},list:[],shown:'',context:null,contextAt:0,contextBusy:false,ctxSlot:null,ctxlog:[],bf:'all',ba:'',pdfUrls:[]};
+  form:blankForm(),threads:null,raf:0,stale:false,sheet:null,deck:null,deckAt:{},deckIds:[],boardIds:[],paper:null,back:null,tab:null,auto:null,drag:null,schools:{},venues:{},pages:{},pageOverrides:{},reviewedPages:{},bl:'any',dead:{},colours:{},mile:{},list:[],shown:'',context:null,contextAt:0,contextBusy:false,ctxSlot:null,ctxlog:[],bf:'all',ba:'',pdfUrls:[]};
 var U=blankUser();
 var schoolMarks=new Map();
 var artworkIndex=buildArtworkIndex([]),artworkBySha=new Map(),coverIndex={ids:{},titles:{}};
@@ -1777,6 +1782,10 @@ function coverOf(b){
   var row=coverIndex.ids[str(b.id)]||(str(b.form)==='Book'?coverIndex.titles[publicationTitle(b.title)]:null);
   return row?collectionArtwork(row,'covers/'):{};
 }
+/* A milestone: a work its own community takes as a milestone event in its history, listed by hand in
+   data/milestones.json under the id of its board entry, with the community and a line on why. */
+function milestoneOf(id){var m=obj(S.mile[str(id)]);return str(m.reason).trim()||str(m.community).trim()?m:null;}
+function milestoneTip(m){var c=str(m.community).trim(),r=str(m.reason).trim();return 'Milestone'+(c?' in '+c:'')+(r?'. '+r:'');}
 function collectionArtwork(row,dir){
   if(!row||!row.file||!/^[-a-z0-9]+\.webp$/.test(row.file)||!/^[a-f0-9]{40}$/.test(row.sha))return {};
   var prior=artworkBySha.get(row.sha);
@@ -2123,6 +2132,8 @@ function slip(b,ci,hit,journal,cover){
   /* a book's subtitle can be dropped from its slip: fitTitles() does so when the whole title would run to a third line */
   var full=cleanTitle(b.title),cut=str(b.form)==='Book'?full.indexOf(': '):-1,title=h('h3',{class:'slip-title'},full);
   if(cut>2){title.setAttribute('data-full',full);title.setAttribute('data-short',full.slice(0,cut));}
+  var mile=milestoneOf(b.id);
+  if(mile){title.classList.add('mile');title.setAttribute('data-tip',milestoneTip(mile));title.title=milestoneTip(mile);}
   var count=pageInfo(b),year=str(b.year),meta=(b.authors||year||count)?byline(b.authors,'slip-meta','mark',year,BYLINE_MOST):null;
   if(meta){
     if(count){
@@ -2143,7 +2154,7 @@ function slip(b,ci,hit,journal,cover){
   /* The star and the PDF button sit at the top right. This box, floated there, keeps the words beside them clear and
      no others: a title under a journal's mark, and any second line, runs the full width of the slip. */
   var gap=h('span',{class:'slip-gap','aria-hidden':'true'});
-  var e=h('div',{class:(isStar(b)?'slip plussed':'slip')+(hasCover?' covered':''),role:'button',tabindex:'0',draggable:'true','data-id':b.id,'aria-label':'Open '+full,style:jc?'--j:'+jc:null},
+  var e=h('div',{class:(isStar(b)?'slip plussed':'slip')+(hasCover?' covered':''),role:'button',tabindex:'0',draggable:'true','data-id':b.id,'aria-label':'Open '+full+(mile?' (milestone)':''),style:jc?'--j:'+jc:null},
     plus,
     hasCover?null:gap,
     art,
@@ -2177,8 +2188,9 @@ function fitTitles(root,again){
   ts.forEach(function(t){var whole=t.getAttribute('data-full');if(t.textContent!==whole)t.textContent=whole;t.setAttribute('data-fit',at);});
   var long=ts.map(function(t){var line=parseFloat(getComputedStyle(t).lineHeight)||22;return t.getBoundingClientRect().height>line*2.5;});
   ts.forEach(function(t,i){
-    if(long[i]){t.textContent=t.getAttribute('data-short');t.title=t.getAttribute('data-full');}
-    else t.removeAttribute('title');
+    var tip=t.getAttribute('data-tip');      /* a milestone's line is kept on its title */
+    if(long[i]){t.textContent=t.getAttribute('data-short');t.title=t.getAttribute('data-full')+(tip?'\n'+tip:'');}
+    else if(tip)t.title=tip;else t.removeAttribute('title');
   });
 }
 /* A card on New names each author's school beside its crest. When that would take the author line past one line, the
@@ -2800,6 +2812,8 @@ function viewPaper(){
   var head=h('header',{class:cover.url?'phead-wrap has-cover':'phead-wrap',style:(cover.color||journal.color)?'--j:'+(cover.color||journal.color):null},
     h('div',{class:'phead'},cover.url?h('img',{class:'pcover',src:cover.url,alt:''}):p.venue?jmark(p.venue,false,paperSerials(p)):null,h('span',null,said)),
     h('h1',{class:'ptitle'},cleanTitle(p.title)),by);
+  var mile=b?milestoneOf(id):null;
+  if(mile)head.append(h('p',{class:'pmile'},h('span',{class:'mile-mark','aria-hidden':'true'},'\u25C6'),' '+milestoneTip(mile)));
 
   /* Taking the paper off the board, from the Remove button or the ⋯ menu. With a PDF it asks a second press and removes
      the file too; without one it goes at once and can be undone. `reset` puts the button's label back. */
@@ -3315,7 +3329,7 @@ window.setInterval(checkMorningFeed,60000);
 function applyData(d){
   S.papers=arr(d[0]);S.desk=arr(d[1]);S.issues=arr(d[2]);S.runs=arr(d[3]);S.journals=d[4];S.jmap=null;S.profile=d[5];S.seed=d[6];U=normUser(U);
   S.full=obj(d[7]);S.desklog=arr(d[8]);
-  artworkIndex=buildArtworkIndex(d[9]);coverIndex=buildCoverIndex(d[18]);S.me=meKeys(d[19]);
+  artworkIndex=buildArtworkIndex(d[9]);coverIndex=buildCoverIndex(d[18]);S.me=meKeys(d[19]);S.mile=obj(obj(d[20]).items);
   S.stocklog=arr(d[10]);S.spend=obj(d[11]);S.jscores=obj(obj(d[12]).journals);S.ctxlog=arr(d[13]);S.schools=oneCampus(obj(obj(d[14]).people));S.venues=obj(obj(d[15]).papers);S.pages=obj(obj(d[15]).pages);S.pageOverrides=obj(obj(d[15]).pageOverrides);S.reviewedPages=obj(obj(d[15]).reviewedPages);S.dead={};Object.keys(obj(obj(d[16]).people)).forEach(function(n){var k=authorKey(n);if(k)S.dead[k]=true;});S.colours={};Object.keys(obj(obj(d[17]).schools)).forEach(function(n){var c=str(obj(d[17]).schools[n]);if(/^#[0-9a-f]{6}$/i.test(c))S.colours[publicationTitle(n)]=c;});
 }
 function parseStored(k){try{return JSON.parse(lsGet(k)||'null');}catch(e){return null;}}
