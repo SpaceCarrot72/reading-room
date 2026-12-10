@@ -311,6 +311,10 @@ body[data-view="signin"] .mast,body[data-view="signin"] .footnav{display:none}
 /* why it is a milestone: a small panel under the buttons, inside the slip, shown on hover or on a tap of the lozenge */
 .miletip{display:none;position:absolute;top:40px;right:10px;z-index:3;width:max-content;max-width:min(300px,calc(100% - 20px));padding:8px 11px;background:var(--sheet);border:1px solid var(--rule);border-left:3px solid var(--j,var(--ink-soft));border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.14);color:var(--ink);font:400 13px/1.45 var(--ui);text-align:left;cursor:default}
 .miletip.open{display:block}
+.schooltip{position:absolute;right:auto;z-index:30}
+.schooltip-aff{display:block;font-size:12px;color:var(--ink-soft)}
+.schooltip-src{display:block;margin-top:2px;font-size:12px;color:var(--ink-soft)}
+.tipmark{cursor:help}
 @media (hover:hover){.miledot:hover+.miletip{display:block}}
 :root[data-theme="dark"] .miletip{background:var(--well);box-shadow:0 4px 16px rgba(0,0,0,.45)}
 .pdfdot:hover{border-color:var(--ink-soft);color:var(--ink)}
@@ -1670,12 +1674,14 @@ function setSchoolMarks(data,remembered){
   if(own.textContent!==rule)own.textContent=rule;
   return true;
 }
-function schoolAffiliation(name,mode){
+function schoolAffiliation(name,mode,detail){
   var entry=schoolMarks.get(publicationTitle(name)),named=mode!=='mark';
-  var link=mode==='named'&&entry&&entry.source,credit='Artwork source for '+name;
-  var mark=entry?h(link?'a':'span',{class:'school-mark',style:'--school-position:'+entry.position,
-    href:link||null,target:link?'_blank':null,rel:link?'noopener noreferrer':null,
-    role:named?null:'img','aria-label':link?credit:(named?null:name),'aria-hidden':named&&!link?'true':null,title:link?credit:name}):null;
+  /* on slips, cards and a paper's page a press of the crest says whose it is, in the panel a milestone's lozenge uses
+     (schoolTip); the picture's source is a link in that panel. The leaderboard's crests sit in its buttons, by the name. */
+  var tip=mode==='mark'||mode==='named';
+  var mark=entry?h('span',{class:tip?'school-mark tipmark':'school-mark',style:'--school-position:'+entry.position,
+    'data-school':tip?name:null,'data-detail':tip&&detail&&detail!==name?detail:null,'data-source':tip&&entry.source?entry.source:null,
+    role:tip?'button':(named?null:'img'),tabindex:tip?'0':null,'aria-label':tip||!named?name:null,'aria-hidden':!tip&&named?'true':null,title:tip?null:name}):null;
   if(!named)return mark||h('span',{class:'school-mark-label'},name);
   /* the words are in a span of their own, so that a crowded author line can drop them and keep the crest: fitBylines() */
   return h('span',{class:'school-name',title:name},h('span',{class:'school-word'},mode==='short'?shortPlace(name):name),mark?'\u00a0':null,mark);
@@ -1707,7 +1713,7 @@ function byline(a,cls,mode,tail,most){
     if(mode){
       var names=sch?[sch]:dep.split(/\s*;\s*/).filter(placeLike).map(campusOf);
       Array.from(new Set(names)).forEach(function(n,i){
-        var label=schoolAffiliation(n,mode);
+        var label=schoolAffiliation(n,mode,dep);
         if(mode==='mark'&&label.className==='school-mark-label'){p.append(label);return;}
         p.append(mode==='mark'?'\u00a0':h('span',{class:'school-sep'},i?'; ':' · '),label);
       });
@@ -1802,12 +1808,47 @@ function coverOf(b){
    data/milestones.json under the id of its board entry, with the community and a line on why. */
 function milestoneOf(id){var m=obj(S.mile[str(id)]);return str(m.reason).trim()||str(m.community).trim()?m:null;}
 /* an open reason closes on a second tap of its lozenge, on a tap anywhere else, or on Escape */
-function closeMileTips(){Array.prototype.forEach.call(document.querySelectorAll('.miletip.open'),function(t){t.classList.remove('open');var b=t.previousElementSibling;if(b)b.setAttribute('aria-expanded','false');});}
+function closeMileTips(){
+  Array.prototype.forEach.call(document.querySelectorAll('.miletip.open'),function(t){t.classList.remove('open');var b=t.previousElementSibling;if(b)b.setAttribute('aria-expanded','false');});
+  if(schoolTipEl){schoolTipEl.remove();schoolTipEl=null;schoolTipFor=null;}
+}
+/* A school's crest, pressed or (with a mouse) pointed at, names the school in the same small panel, set just under it;
+   the panel is the page's own, placed by the crest, since a crest sits inside lines and cards of every kind. */
+var schoolTipEl=null,schoolTipFor=null;
+function schoolTip(mark){
+  closeMileTips();
+  var name=mark.getAttribute('data-school'),src=safeUrl(mark.getAttribute('data-source')||'');
+  var detail=mark.getAttribute('data-detail');
+  var t=h('div',{class:'miletip open schooltip',role:'tooltip'},h('span',null,name),
+    detail?h('span',{class:'schooltip-aff'},detail):null,
+    src?h('a',{class:'schooltip-src',href:src,target:'_blank',rel:'noopener noreferrer'},'Picture\u2019s source'):null);
+  var j=getComputedStyle(mark).getPropertyValue('--j').trim();if(j)t.style.setProperty('--j',j);
+  document.body.append(t);
+  var r=mark.getBoundingClientRect(),w=t.offsetWidth,vw=document.documentElement.clientWidth;
+  var left=Math.max(8,Math.min(r.left+r.width/2-w/2,vw-w-8));
+  t.style.left=(left+window.scrollX)+'px';t.style.top=(r.bottom+6+window.scrollY)+'px';
+  schoolTipEl=t;schoolTipFor=mark;
+}
 document.addEventListener('click',function(ev){      /* that tap only closes it: it does not also open a paper */
-  if(ev.target.closest&&ev.target.closest('.miledot,.miletip'))return;
+  var c=ev.target.closest?ev.target:null;
+  var mark=c&&c.closest('.tipmark');
+  if(mark){ev.preventDefault();ev.stopPropagation();if(schoolTipFor===mark)closeMileTips();else schoolTip(mark);return;}
+  if(c&&c.closest('.miledot,.miletip'))return;
   if(document.querySelector('.miletip.open')){closeMileTips();ev.preventDefault();ev.stopPropagation();}
 },true);
-document.addEventListener('keydown',function(ev){if(ev.key==='Escape')closeMileTips();});
+document.addEventListener('keydown',function(ev){
+  if(ev.key==='Escape')closeMileTips();
+  var mark=(ev.key==='Enter'||ev.key===' ')&&ev.target.closest&&ev.target.closest('.tipmark');
+  if(mark){ev.preventDefault();ev.stopPropagation();if(schoolTipFor===mark)closeMileTips();else schoolTip(mark);}
+},true);
+var canHover=window.matchMedia&&window.matchMedia('(hover:hover)').matches;
+document.addEventListener('mouseover',function(ev){var m=canHover&&ev.target.closest&&ev.target.closest('.tipmark');if(m&&schoolTipFor!==m)schoolTip(m);});
+document.addEventListener('mouseout',function(ev){
+  var m=canHover&&ev.target.closest&&ev.target.closest('.tipmark');
+  if(m&&schoolTipFor===m&&!(ev.relatedTarget&&schoolTipEl&&schoolTipEl.contains(ev.relatedTarget)))closeMileTips();
+  else if(canHover&&schoolTipEl&&schoolTipEl.contains(ev.target)&&!(ev.relatedTarget&&(schoolTipEl.contains(ev.relatedTarget)||ev.relatedTarget===schoolTipFor)))closeMileTips();
+});
+window.addEventListener('scroll',function(){if(schoolTipEl)closeMileTips();},true);
 function milestoneTip(m){var c=str(m.community).trim(),r=str(m.reason).trim();return 'Milestone'+(c?' in '+c:'')+(r?'. '+r:'');}
 function collectionArtwork(row,dir){
   if(!row||!row.file||!/^[-a-z0-9]+\.webp$/.test(row.file)||!/^[a-f0-9]{40}$/.test(row.sha))return {};
