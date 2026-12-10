@@ -305,7 +305,8 @@ body[data-view="signin"] .mast,body[data-view="signin"] .footnav{display:none}
 .plus:hover{border-color:var(--ink-soft);color:var(--ink)}
 .pdfdot{position:absolute;top:9px;right:42px;width:26px;height:26px;display:grid;place-items:center;padding:0;border:1px solid var(--rule);border-radius:50%;background:var(--sheet);color:var(--ink-soft);cursor:pointer}
 .pdfdot svg{width:18px;height:18px;display:block}
-.forwarded-mark{position:absolute;top:9px;right:calc(42px + var(--pdf-slot));width:26px;height:26px;color:#a12652;pointer-events:none}
+.forwarded-mark{width:26px;height:26px;color:#a12652;pointer-events:none}
+.slip .forwarded-mark{position:absolute;top:9px;right:calc(42px + var(--pdf-slot))}
 :root[data-theme="dark"] .forwarded-mark{color:#d786a6}
 .miledot{position:absolute;top:9px;right:calc(42px + var(--pdf-slot) + var(--forwarded-slot));width:26px;height:26px;display:grid;place-items:center;padding:0 0 1px;border:0;background:none;color:var(--j,var(--ink));font:400 13px/1 var(--ui);cursor:help}
 /* why it is a milestone: a small panel under the buttons, inside the slip, shown on hover or on a tap of the lozenge */
@@ -436,6 +437,8 @@ body[data-view="board"] .footnav{display:flex}
 .fmenu button{appearance:none;position:relative;border:0;background:none;text-align:left;font:500 13.5px/1 var(--ui);padding:9px 12px 9px 30px;border-radius:8px;color:var(--ink);cursor:pointer;white-space:nowrap}
 .fmenu button:hover{background:var(--well)}
 .fgroup{display:grid}
+.fmenu .marked-filter{padding-right:36px}
+.filter-mark{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:26px;height:26px;display:grid;place-items:center;font:400 13px/1 var(--ui);pointer-events:none}
 .refill-box{margin-top:18px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;max-width:34rem}
 .refill-box .refill{font-size:14px;padding:11px 18px}
 .refill-note{margin:0;font-size:13px;line-height:1.5;color:var(--ink-soft)}
@@ -626,6 +629,11 @@ body[data-view="board"] .footnav{display:flex}
   .pctl .star-word{display:none}
   .pctl .plusbtn{font-size:17px;padding:4px 6px}
   .pctl{gap:4px 10px}
+}
+@media (max-width:400px){
+  .find{position:relative}
+  .find .fwrap{position:static}
+  .find .fmenu{left:0;right:auto}
 }
 @media (max-width:900px){
   .pgrid{grid-template-columns:minmax(0,1fr);gap:0}
@@ -2248,9 +2256,13 @@ function pdfIcon(){
   path('M2.2 11V5h1.6a1.75 1.75 0 0 1 0 3.5H2.2',1.25);path('M7 5v6h.9a3 3 0 0 0 0-6z',1.25);path('M12.2 11V5h2.4M12.2 8h1.9',1.25);
   pdfIconMade=v;return v.cloneNode(true);
 }
+function isForwarded(b){
+  var sender=S.forwardedMarkName;
+  return !!sender&&(arr(b.recommendedBy).indexOf(sender)>=0||arr(b.sharedBy).indexOf(sender)>=0);
+}
 function forwardedMark(){
   var ns='http://www.w3.org/2000/svg',v=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');
-  v.setAttribute('class','forwarded-mark');v.setAttribute('viewBox','0 0 64 64');v.setAttribute('aria-hidden','true');
+  v.setAttribute('class','forwarded-mark');v.setAttribute('viewBox','-16 -16 96 96');v.setAttribute('aria-hidden','true');
   /* The serif L from Logic 2030. */
   p.setAttribute('d','M15 12h19v3h-3q-4 0-4 4v27q0 3 4 3h7q8 0 10-11h3l-3 15H15v-3h3q3 0 3-4V19q0-4-3-4h-3Z');
   p.setAttribute('fill','currentColor');v.append(p);return v;
@@ -2274,7 +2286,7 @@ function slip(b,ci,hit,journal,cover){
   if(cut>2){title.setAttribute('data-full',full);title.setAttribute('data-short',full.slice(0,cut));}
   var mile=milestoneOf(b.id);
   var sender=S.forwardedMarkName;
-  var forwarded=sender&&(arr(b.recommendedBy).indexOf(sender)>=0||arr(b.sharedBy).indexOf(sender)>=0);
+  var forwarded=isForwarded(b);
   var count=pageInfo(b),year=str(b.year),meta=(b.authors||year||count)?byline(b.authors,'slip-meta','mark',year,BYLINE_MOST):null;
   if(meta){
     if(count){
@@ -2396,7 +2408,14 @@ function viewBoard(){
   var all=boardList(),n=all.length;
   var find=h('input',{type:'search',id:'board-find',placeholder:'Search...','aria-label':SEARCH_PDF?'Search titles, authors, notes and PDFs':'Search titles, authors and notes',autocomplete:'off',spellcheck:'false'});
   find.value=S.q;
-  var FILTERS=[['all','All',function(){return true;}],['pdf','With a PDF',hasPdf],['notes','With notes',function(b){return !!(str(b.note).trim()||str(b.pin).trim());}],['star','Starred',isStar]];
+  var FILTERS=[
+    ['all','All',function(){return true;}],
+    ['pdf','With a PDF',hasPdf],
+    ['notes','With notes',function(b){return !!(str(b.note).trim()||str(b.pin).trim());}],
+    ['star','Starred',isStar],
+    ['forwarded',S.forwardedMarkName?'From '+S.forwardedMarkName:'Forwarded papers',isForwarded,forwardedMark()],
+    ['seminal','Seminal papers',function(b){return milestoneOf(b.id);},'\u25C6']
+  ];
   var fwrap=h('div',{class:'fwrap'}),menu=h('div',{class:'fmenu',role:'menu',hidden:true});
   var fbtn=h('button',{class:'tab gear fbtn',type:'button','aria-haspopup':'menu','aria-expanded':'false'},funnelIcon());
   function fname(){
@@ -2416,7 +2435,8 @@ function viewBoard(){
   function group(list,get,set,label){
     var g=h('div',{class:'fgroup',role:'group','aria-label':label});
     list.forEach(function(f){
-      var it=h('button',{type:'button',role:'menuitemradio','aria-checked':String(get()===f[0])},f[1]);
+      var it=h('button',{class:f[3]?'marked-filter':null,type:'button',role:'menuitemradio','aria-checked':String(get()===f[0])},f[1],
+        f[3]?h('span',{class:'filter-mark','aria-hidden':'true'},f[3]):null);
       it.addEventListener('click',function(){
         set(f[0]);Array.prototype.forEach.call(g.children,function(x){x.setAttribute('aria-checked',String(x===it));});
         fname();closeMenu();draw();});
