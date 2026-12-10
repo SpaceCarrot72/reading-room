@@ -313,7 +313,6 @@ body[data-view="signin"] .mast,body[data-view="signin"] .footnav{display:none}
 .miletip.open{display:block}
 .schooltip{position:absolute;right:auto;z-index:30}
 .tipmark{cursor:help}
-@media (hover:hover){.miledot:hover+.miletip{display:block}}
 :root[data-theme="dark"] .miletip{background:var(--well);box-shadow:0 4px 16px rgba(0,0,0,.45)}
 .pdfdot:hover{border-color:var(--ink-soft);color:var(--ink)}
 .plus[aria-pressed="true"]{background:var(--j,var(--solid));border-color:var(--j,var(--solid));color:#fff}
@@ -1809,6 +1808,7 @@ function milestoneOf(id){var m=obj(S.mile[str(id)]);return str(m.reason).trim()|
 function closeMileTips(){
   Array.prototype.forEach.call(document.querySelectorAll('.miletip.open'),function(t){t.classList.remove('open');var b=t.previousElementSibling;if(b)b.setAttribute('aria-expanded','false');});
   if(schoolTipEl){schoolTipEl.remove();schoolTipEl=null;schoolTipFor=null;}
+  hoverOpen=null;
 }
 /* A school's crest, pressed or (with a mouse) pointed at, names the school in the same small panel, set just under it;
    the panel is the page's own, placed by the crest, since a crest sits inside lines and cards of every kind. */
@@ -1824,6 +1824,11 @@ function schoolTip(mark){
   t.style.left=(left+window.scrollX)+'px';t.style.top=(r.bottom+6+window.scrollY)+'px';
   schoolTipEl=t;schoolTipFor=mark;
 }
+document.addEventListener('click',function(ev){      /* a click on a panel opened by resting the pointer keeps it open */
+  var t=tipTrigger(ev.target);clearTimeout(hoverTimer);clearTimeout(leaveTimer);
+  if(t&&hoverOpen===t&&tipIsOpen(t)){hoverOpen=null;ev.preventDefault();ev.stopImmediatePropagation();return;}
+  hoverOpen=null;
+},true);
 document.addEventListener('click',function(ev){      /* that tap only closes it: it does not also open a paper */
   var c=ev.target.closest?ev.target:null;
   var mark=c&&c.closest('.tipmark');
@@ -1836,12 +1841,32 @@ document.addEventListener('keydown',function(ev){
   var mark=(ev.key==='Enter'||ev.key===' ')&&ev.target.closest&&ev.target.closest('.tipmark');
   if(mark){ev.preventDefault();ev.stopPropagation();if(schoolTipFor===mark)closeMileTips();else schoolTip(mark);}
 },true);
+/* With a mouse, a panel opens on a click, or once the pointer has rested on its lozenge or crest for HOVER_WAIT;
+   a panel opened that way closes soon after the pointer leaves both it and its icon. A click on it keeps it open. */
 var canHover=window.matchMedia&&window.matchMedia('(hover:hover)').matches;
-document.addEventListener('mouseover',function(ev){var m=canHover&&ev.target.closest&&ev.target.closest('.tipmark');if(m&&schoolTipFor!==m)schoolTip(m);});
+var HOVER_WAIT=1000,HOVER_LEAVE=250,hoverTimer=0,leaveTimer=0,hoverOpen=null;
+function tipTrigger(el){return el&&el.closest?el.closest('.miledot,.tipmark'):null;}
+function tipPanelOf(t){return t.classList.contains('miledot')?t.nextElementSibling:(schoolTipFor===t?schoolTipEl:null);}
+function tipIsOpen(t){var p=tipPanelOf(t);return !!(p&&p.classList.contains('open'));}
+function tipOpen(t){
+  if(t.classList.contains('tipmark'))schoolTip(t);
+  else{closeMileTips();t.nextElementSibling.classList.add('open');t.setAttribute('aria-expanded','true');}
+}
+function inHoverZone(el){if(!el||!hoverOpen)return false;var p=tipPanelOf(hoverOpen);return hoverOpen.contains(el)||!!(p&&p.contains(el));}
+document.addEventListener('mouseover',function(ev){
+  if(!canHover)return;
+  if(inHoverZone(ev.target)){clearTimeout(leaveTimer);return;}
+  var t=tipTrigger(ev.target);
+  if(t&&!tipIsOpen(t)){clearTimeout(hoverTimer);hoverTimer=setTimeout(function(){
+    if(!t.isConnected||!t.matches(':hover'))return;
+    tipOpen(t);hoverOpen=t;},HOVER_WAIT);}
+});
 document.addEventListener('mouseout',function(ev){
-  var m=canHover&&ev.target.closest&&ev.target.closest('.tipmark');
-  if(m&&schoolTipFor===m&&!(ev.relatedTarget&&schoolTipEl&&schoolTipEl.contains(ev.relatedTarget)))closeMileTips();
-  else if(canHover&&schoolTipEl&&schoolTipEl.contains(ev.target)&&!(ev.relatedTarget&&(schoolTipEl.contains(ev.relatedTarget)||ev.relatedTarget===schoolTipFor)))closeMileTips();
+  if(!canHover)return;
+  var t=tipTrigger(ev.target),to=ev.relatedTarget;
+  if(t&&!(to&&t.contains(to)))clearTimeout(hoverTimer);
+  if(hoverOpen&&inHoverZone(ev.target)&&!inHoverZone(to)){clearTimeout(leaveTimer);
+    leaveTimer=setTimeout(function(){if(hoverOpen){hoverOpen=null;closeMileTips();}},HOVER_LEAVE);}
 });
 window.addEventListener('scroll',function(){if(schoolTipEl)closeMileTips();},true);
 function milestoneTip(m){var c=str(m.community).trim(),r=str(m.reason).trim();return 'Milestone'+(c?' in '+c:'')+(r?'. '+r:'');}
