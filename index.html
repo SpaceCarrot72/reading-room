@@ -312,8 +312,6 @@ body[data-view="signin"] .mast,body[data-view="signin"] .footnav{display:none}
 .miletip{display:none;position:absolute;top:40px;right:10px;z-index:3;width:max-content;max-width:min(300px,calc(100% - 20px));padding:8px 11px;background:var(--sheet);border:1px solid var(--rule);border-left:3px solid var(--j,var(--ink-soft));border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.14);color:var(--ink);font:400 13px/1.45 var(--ui);text-align:left;cursor:default}
 .miletip.open{display:block}
 .schooltip{position:absolute;right:auto;z-index:30}
-.schooltip-aff{display:block;font-size:12px;color:var(--ink-soft)}
-.schooltip-src{display:block;margin-top:2px;font-size:12px;color:var(--ink-soft)}
 .tipmark{cursor:help}
 @media (hover:hover){.miledot:hover+.miletip{display:block}}
 :root[data-theme="dark"] .miletip{background:var(--well);box-shadow:0 4px 16px rgba(0,0,0,.45)}
@@ -1674,13 +1672,13 @@ function setSchoolMarks(data,remembered){
   if(own.textContent!==rule)own.textContent=rule;
   return true;
 }
-function schoolAffiliation(name,mode,detail){
+function schoolAffiliation(name,mode){
   var entry=schoolMarks.get(publicationTitle(name)),named=mode!=='mark';
   /* on slips, cards and a paper's page a press of the crest says whose it is, in the panel a milestone's lozenge uses
-     (schoolTip); the picture's source is a link in that panel. The leaderboard's crests sit in its buttons, by the name. */
+     (schoolTip). The leaderboard's crests sit in its buttons, by the name. */
   var tip=mode==='mark'||mode==='named';
   var mark=entry?h('span',{class:tip?'school-mark tipmark':'school-mark',style:'--school-position:'+entry.position,
-    'data-school':tip?name:null,'data-detail':tip&&detail&&detail!==name?detail:null,'data-source':tip&&entry.source?entry.source:null,
+    'data-school':tip?name:null,
     role:tip?'button':(named?null:'img'),tabindex:tip?'0':null,'aria-label':tip||!named?name:null,'aria-hidden':!tip&&named?'true':null,title:tip?null:name}):null;
   if(!named)return mark||h('span',{class:'school-mark-label'},name);
   /* the words are in a span of their own, so that a crowded author line can drop them and keep the crest: fitBylines() */
@@ -1713,7 +1711,7 @@ function byline(a,cls,mode,tail,most){
     if(mode){
       var names=sch?[sch]:dep.split(/\s*;\s*/).filter(placeLike).map(campusOf);
       Array.from(new Set(names)).forEach(function(n,i){
-        var label=schoolAffiliation(n,mode,dep);
+        var label=schoolAffiliation(n,mode);
         if(mode==='mark'&&label.className==='school-mark-label'){p.append(label);return;}
         p.append(mode==='mark'?'\u00a0':h('span',{class:'school-sep'},i?'; ':' · '),label);
       });
@@ -1817,11 +1815,8 @@ function closeMileTips(){
 var schoolTipEl=null,schoolTipFor=null;
 function schoolTip(mark){
   closeMileTips();
-  var name=mark.getAttribute('data-school'),src=safeUrl(mark.getAttribute('data-source')||'');
-  var detail=mark.getAttribute('data-detail');
-  var t=h('div',{class:'miletip open schooltip',role:'tooltip'},h('span',null,name),
-    detail?h('span',{class:'schooltip-aff'},detail):null,
-    src?h('a',{class:'schooltip-src',href:src,target:'_blank',rel:'noopener noreferrer'},'Picture\u2019s source'):null);
+  var name=mark.getAttribute('data-school');
+  var t=h('div',{class:'miletip open schooltip',role:'tooltip'},h('span',null,name));
   var j=getComputedStyle(mark).getPropertyValue('--j').trim();if(j)t.style.setProperty('--j',j);
   document.body.append(t);
   var r=mark.getBoundingClientRect(),w=t.offsetWidth,vw=document.documentElement.clientWidth;
