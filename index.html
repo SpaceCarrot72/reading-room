@@ -980,31 +980,66 @@ function same(a,b){
   function strip(u){var o={};for(var k in u)if(k!=='updatedAt')o[k]=u[k];return JSON.stringify(o);}
   return strip(a)===strip(b);
 }
-/* Over 1 MB the contents API sends a file's sha with no content (encoding "none"); the blob API sends it whole, up
-   to 100 MB, by that same sha. The sha is taken only once the notes have been read: a sha without the notes it
-   belongs to would let the next save replace them with this browser's copy. */
-function userBlob(j){
-  if(j.encoding!=='none'&&str(j.content))return Promise.resolve(str(j.content));
-  return fetch('https://api.github.com/repos/'+Sync.repo+'/git/blobs/'+str(j.sha),{headers:ghHeaders(false),cache:'no-store'}).then(function(r){
-    if(!r.ok)throw {status:r.status};
-    return r.json().then(function(b){return str(b&&b.content);});
+/* The notes are read raw. The contents API sends no content for a file over 1 MB, and the notes are over 1 MB, so
+   they were fetched again in full, as base64 from the blob API, at every visit and every return to the tab. Raw, one
+   answer brings them, and the copy kept here with GitHub's ETag makes notes that have not changed cost an answer with
+   no body (304). A save keeps what it sent the same way, so the next read after it is a 304 too.
+   The sha a save must name is worked out from the bytes themselves, as git does (sha1 of "blob <length>\0" and the
+   bytes): it always belongs to the notes it came with, whatever the ETag says. A kept copy is used only if it carries
+   the tag GitHub answered to, and only if that tag, where it names a sha, names the copy's own. */
+var USER_KEPT='user.json (raw)';      /* a tag of its own: the copy of the contents API's answer kept before is not used */
+function userKey(){return logoKey('kept/'+Sync.repo+'/user.json (raw)');}
+function blobSha(bytes){
+  var head=new TextEncoder().encode('blob '+bytes.length+'\0'),all=new Uint8Array(head.length+bytes.length);
+  all.set(head);all.set(bytes,head.length);
+  return crypto.subtle.digest('SHA-1',all).then(function(d){
+    return Array.prototype.map.call(new Uint8Array(d),function(x){return ('0'+x.toString(16)).slice(-2);}).join('');
   });
 }
-function pull(){
-  return ghKept('user.json',true).then(function(r){
-    if(r.status===404){Sync.sha=null;return null;}
+function tagSha(tag){var m=/^(?:W\/)?"([0-9a-f]{40})"$/.exec(str(tag));return m?m[1]:'';}
+function keepUser(bytes,sha,tag){
+  if(!tag||(tagSha(tag)&&tagSha(tag)!==sha))return;      /* a tag that names another sha is not this copy's */
+  logoCache().then(function(c){
+    if(c)return c.put(userKey(),new Response(bytes,{headers:{ETag:tag}})).then(function(){keptTag(USER_KEPT,tag);});
+  }).catch(function(){});
+}
+function readUser(full){
+  var tag=full?'':keptTag(USER_KEPT),hd=ghHeaders(false);
+  hd.Accept='application/vnd.github.raw+json';
+  if(tag)hd['If-None-Match']=tag;
+  return fetch(ghFile('user.json'),{headers:hd,cache:'no-store'}).then(function(r){
+    if(r.status===304&&tag)return keptCopy(userKey()).then(function(kept){
+      if(!kept||kept.headers.get('ETag')!==tag)return null;
+      return kept.arrayBuffer().then(function(b){
+        var bytes=new Uint8Array(b);
+        return blobSha(bytes).then(function(sha){return !tagSha(tag)||tagSha(tag)===sha?{bytes:bytes,sha:sha}:null;});
+      });
+    }).then(function(got){
+      if(got)return got;
+      keptTag(USER_KEPT,'');return readUser(true);      /* the copy is gone or not the one: the notes are read in full */
+    });
+    if(r.status===404)return null;
     if(!r.ok)throw {status:r.status};
-    return r.json().then(function(j){
-      return userBlob(j).then(function(b64){
-        var u;try{u=normUser(JSON.parse(dec(b64)));}catch(e){throw {status:'parse'};}
-        Sync.sha=j.sha;Sync.pulled=Date.now();
-        return u;
+    var now=str(r.headers.get('ETag'));
+    return r.arrayBuffer().then(function(b){
+      var bytes=new Uint8Array(b);
+      return blobSha(bytes).then(function(sha){
+        if(now)keepUser(bytes,sha,now);else if(tag)keptTag(USER_KEPT,'');
+        return {bytes:bytes,sha:sha};
       });
     });
   });
 }
+function pull(){
+  return readUser(false).then(function(got){
+    if(!got){Sync.sha=null;return null;}
+    var u;try{u=normUser(JSON.parse(new TextDecoder().decode(got.bytes)));}catch(e){throw {status:'parse'};}
+    Sync.sha=got.sha;Sync.pulled=Date.now();
+    return u;
+  });
+}
 function put(attempt){
-  var body={message:'Update reading room notes',content:enc(JSON.stringify(U,null,1))};
+  var text=JSON.stringify(U,null,1),body={message:'Update reading room notes',content:enc(text)};
   if(Sync.sha)body.sha=Sync.sha;
   return fetch(ghUrl(),{method:'PUT',headers:ghHeaders(true),body:JSON.stringify(body)}).then(function(r){
     if((r.status===409||r.status===422)&&attempt<2){
@@ -1014,7 +1049,13 @@ function put(attempt){
       });
     }
     if(!r.ok)throw {status:r.status};
-    return r.json().then(function(j){if(j&&j.content&&j.content.sha)Sync.sha=j.content.sha;});
+    return r.json().then(function(j){
+      var sha=str(j&&j.content&&j.content.sha);if(!sha)return;
+      Sync.sha=sha;
+      /* what was sent is now the notes on GitHub: kept, under the tag GitHub gives a file by its sha, the next read is a 304 */
+      var bytes=new TextEncoder().encode(text);
+      blobSha(bytes).then(function(mine){if(mine===sha)keepUser(bytes,sha,'"'+sha+'"');}).catch(function(){});
+    });
   });
 }
 function pushNow(){
@@ -1876,15 +1917,17 @@ function collectionArtwork(row,dir){
   if(prior&&(!prior.retryAt||Date.now()<prior.retryAt))return prior;
   var art={pending:true,sha:row.sha};artworkBySha.set(row.sha,art);
   if(row.w>0&&row.h>0)art.ratio=row.h/row.w;      /* a cover's shape, where the catalogue gives it: its place is kept at the right height */
-  function decode(blob){
+  /* known: what inspectLogo() found for this picture before, kept with it in the cache (artInfo) */
+  function decode(blob,known){
     if(!blob.size||blob.size>LOGO_MAX)throw Error('Invalid image size');
     var src=URL.createObjectURL(blob);
-    return inspectLogo(src).then(function(info){
+    return (known?decodeKnown(src,known):inspectLogo(src)).then(function(info){
       if(info.invalid){URL.revokeObjectURL(src);throw Error('Invalid journal image');}
       art.url=src;art.color=info.color;art.wide=info.wide;art.pending=false;
       art.keep=info.image;      /* held so that the picture stays decoded: a slip drawn later shows it at once, not a frame late */
       if(info.ratio>0)art.ratio=info.ratio;
       if(!placeArtwork(art))schedule();
+      return info;
     });
   }
   logoCache().then(function(cache){
@@ -1894,13 +1937,19 @@ function collectionArtwork(row,dir){
         if(!r.ok)throw Error('Image unavailable');
         return r.blob();
       }).then(function(blob){
-        return decode(blob).then(function(){
-          if(cache)cache.put(url,new Response(blob)).catch(function(){});
+        return decode(blob).then(function(info){
+          if(cache)cache.put(url,artResponse(blob,info)).catch(function(){});
         });
       });
     }
     return (cache?cache.match(url).catch(function(){return null;}):Promise.resolve(null)).then(function(hit){
-      return hit?hit.blob().then(decode).catch(fromRepository):fromRepository();
+      if(!hit)return fromRepository();
+      var known=artInfo(hit);
+      return hit.blob().then(function(blob){
+        return decode(blob,known).then(function(info){
+          if(!known&&cache)cache.put(url,artResponse(blob,info)).catch(function(){});      /* a copy kept before the header: once */
+        });
+      }).catch(fromRepository);
     });
   }).catch(function(){art.retryAt=Date.now()+30000;art.pending=false;if(S.view==='board')schedule();else forgetKept();});      /* the place kept for it on a slip is given up */
   return art;
@@ -3546,6 +3595,27 @@ function inspectLogo(url){
       }catch(e){}
       done({color:color,wide:wide,image:im,ratio:im.naturalWidth>0?im.naturalHeight/im.naturalWidth:0});
     };
+    im.src=url;
+  });
+}
+/* A cover or mark of the collection is kept in the cache with what inspectLogo() found in it, in a header, so that a
+   picture read from there again is only decoded: sampling each of some 390 pictures on a canvas at every visit was
+   work the phone did for an answer it already had. The header carries the version of the sampling it came from. */
+var ART_INFO='X-Reading-Room-Art',ART_INFO_V=1;
+function artInfo(r){
+  var o=null;try{o=JSON.parse(r.headers.get(ART_INFO)||'null');}catch(e){return null;}
+  if(!o||o.v!==ART_INFO_V||typeof o.wide!=='boolean'||!/^(#[0-9a-f]{6})?$/i.test(str(o.color)))return null;
+  return {color:str(o.color),wide:o.wide};
+}
+function artResponse(blob,info){
+  var hd={};hd[ART_INFO]=JSON.stringify({v:ART_INFO_V,color:str(info&&info.color),wide:!!(info&&info.wide)});
+  return new Response(blob,{headers:hd});
+}
+function decodeKnown(url,known){
+  return new Promise(function(done){
+    var im=new Image();
+    im.onerror=function(){done({color:'',wide:false,invalid:true});};
+    im.onload=function(){done({color:known.color,wide:known.wide,image:im,ratio:im.naturalWidth>0?im.naturalHeight/im.naturalWidth:0});};
     im.src=url;
   });
 }
