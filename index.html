@@ -641,6 +641,28 @@ body[data-view="board"] .footnav{display:flex}
   .pswitch button{flex:1;text-align:center}
   .pside .notes{min-height:52vh;max-height:none}
 }
+
+/* On a phone, New ends at the cards. Keep the dismissed list on the empty
+   view and let an unusually long paper scroll without stretching its neighbours. */
+@media (max-width:700px), (hover:none) and (pointer:coarse){
+  html:has(body[data-view="new"] .deck-wrap){overscroll-behavior-y:none}
+  body[data-view="new"] .wrap:has(.deck-wrap){height:100vh;height:100dvh;display:flex;flex-direction:column;padding-bottom:0}
+  body[data-view="new"] #main:has(.deck-wrap){flex:1;min-height:0}
+  body[data-view="new"] #main>div:has(>.deck-wrap){height:100%}
+  body[data-view="new"] .deck-wrap~.foot,body[data-view="new"] .deck-wrap~.entries{display:none}
+  body[data-view="new"] .deck-wrap{height:100%;display:flex;flex-direction:column}
+  body[data-view="new"] .deck-bar{flex:none}
+  body[data-view="new"] .deck{flex:1;min-height:0;overflow-y:hidden;scrollbar-width:none;padding-block:clamp(8px,3vh,32px)}
+  body[data-view="new"] .deck .paper{min-height:0;overflow-y:auto;overflow-wrap:anywhere}
+  @media (min-height:540px){
+    body[data-view="new"] .deck .paper-box{min-height:112px;overflow-y:auto}
+  }
+  @media (max-width:380px){
+    body[data-view="new"] .deck .acts{gap:4px}
+    body[data-view="new"] .deck .acts .btn{padding-inline:clamp(5px,calc(10vw - 27px),13px)}
+  }
+  body[data-view="new"] .wrap:has(.deck-wrap) .footnav{flex:none;margin:0;padding:4px 0;justify-content:center}
+}
 </style>
 <style id="school-artwork"></style>
 </head>
