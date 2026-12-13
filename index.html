@@ -655,7 +655,7 @@ body[data-view="board"] .footnav{display:flex}
   body[data-view="new"] .deck{flex:1;min-height:0;overflow-y:hidden;scrollbar-width:none;padding-block:clamp(8px,3vh,32px)}
   body[data-view="new"] .deck .paper{min-height:0;overflow-y:auto;overflow-wrap:anywhere}
   @media (min-height:540px){
-    body[data-view="new"] .deck .paper-box{min-height:112px;overflow-y:auto}
+    body[data-view="new"] .deck .paper-box{min-height:min(112px,16vh);overflow-y:auto}
   }
   @media (max-width:380px){
     body[data-view="new"] .deck .acts{gap:4px}
