@@ -386,8 +386,9 @@ body[data-view="paper"] #main{padding-top:13px}
 .ctx-row .t a{color:inherit;text-decoration:none}
 .ctx-row .t a:hover{text-decoration:underline;text-underline-offset:3px}
 .ctx-row .m{display:block;margin-top:3px;font-size:12.5px;line-height:1.4;color:var(--ink-soft)}
-.ctx-row .btn,.ctx-on{flex:none}
-.ctx-on{font-size:12.5px;color:var(--ink-soft)}
+.ctx-row .btn{flex:none}
+.ctx-row .ctx-on{display:inline-flex;align-items:center;gap:5px;white-space:nowrap;color:var(--desk);background:var(--desk-wash);border-color:transparent;padding-inline:10px}
+.ctx-row .ctx-on:hover,.ctx-row .ctx-on:focus-visible{border-color:currentColor}
 .ctx-warn{margin:0;padding:10px 12px;background:var(--well);border-radius:8px;font-size:13px;line-height:1.5}
 .ctx-sum .paper-summary{font-size:15px;line-height:1.75;margin:0}
 .ctx-why{margin:10px 0 0;font-size:13.5px;line-height:1.5;color:var(--ink-soft)}
@@ -2918,15 +2919,87 @@ function inlinePdf(){
   /* a computer's browser can show a PDF inside the page; a phone's hands it to its own viewer */
   try{return !!navigator.pdfViewerEnabled&&window.matchMedia('(pointer:fine) and (min-width:900px)').matches;}catch(e){return false;}
 }
-function saveAround(x,btn){
-  var id=str(x.id)||('m-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
-  if(!U.board[id]){
-    U.board[id]={title:cleanTitle(x.title),authors:tidyAuthors(x.authors),venue:str(x.venue),issns:[],cite:'',year:str(x.year),url:safeUrl(x.url),
-      column:'queue',note:'',order:Date.now(),addedAt:now(),updatedAt:now(),from:'context',
-      area:genreOf(U.board[S.paper],S.paper)};      /* read around a paper: the same genre */
-    delete U.gone[id];S.lv=levels();changed();toast('Saved to the Board');
+/* Many references have no id, or point to a different edition. Resolve against
+   today's Board, including manually saved books, without changing the citation. */
+function aroundDoi(s){
+  var key=str(s).trim().toLowerCase().replace(/^(?:https?:\/\/(?:dx\.)?doi\.org\/|doi:\s*)/,'').split(/[?#]/)[0];
+  try{key=decodeURIComponent(key);}catch(e){}
+  return /^10\.\d{4,9}[\/_]/.test(key)?key.replace(/[\/:]/g,'_'):'';
+}
+function aroundAuthor(a){
+  var first=str(a).replace(/\[[^\]]*\]/g,' ').split(/[,;]|\s+(?:and|&|et al\.?)(?:\s+|$)/i)[0];
+  return publicationTitle(first).split(' ');
+}
+function aroundSameAuthor(a,b,sameYear,sameVenue){
+  if(!a[0]||!b[0]||a[a.length-1]!==b[b.length-1])return false;
+  if(a.length===1||b.length===1||a[0]===b[0])return true;
+  /* A citation can use initials, or spell a given name differently in the same publication. */
+  if(a[0][0]===b[0][0])return a[0].length===1||b[0].length===1||(sameYear&&sameVenue);
+  return sameYear&&(a.slice(0,-1).indexOf(b[0][0])>=0||b.slice(0,-1).indexOf(a[0][0])>=0);
+}
+var aroundMemo;
+function aroundIndex(){
+  var m=aroundMemo;
+  if(m&&m.board===U.board&&m.stamp===U.updatedAt&&m.venues===S.venues)return m;
+  m={board:U.board,stamp:U.updatedAt,venues:S.venues,doi:new Map(),titles:new Map()};
+  function put(key,row){
+    if(!key)return;
+    if(!m.titles.has(key))m.titles.set(key,[]);
+    m.titles.get(key).push(row);
   }
-  btn.replaceWith(h('span',{class:'ctx-on'},'On your board'));
+  Object.keys(U.board).forEach(function(id){
+    var b=U.board[id],t=cleanTitle(b.title),row={id:id,title:publicationTitle(t)};
+    [id,b.doi,b.url,obj(S.venues[id]).doi].forEach(function(v){
+      var k=aroundDoi(v);if(k&&!m.doi.has(k))m.doi.set(k,id);
+    });
+    put(row.title,row);
+    if(t.indexOf(':')>0)put(publicationTitle(t.split(':')[0]),row);
+  });
+  aroundMemo=m;return m;
+}
+function aroundBoardId(x){
+  var id=str(x.id).trim();
+  if(id&&onBoard(id))return id;
+  var m=aroundIndex(),doi=m.doi.get(aroundDoi(id))||m.doi.get(aroundDoi(x.doi))||m.doi.get(aroundDoi(x.url));
+  if(doi)return doi;
+  var t=cleanTitle(x.title),title=publicationTitle(t),short=publicationTitle(t.split(':')[0]),author=aroundAuthor(x.authors);
+  function matches(row){
+    var b=U.board[row.id],sameYear=row.title===title&&x.year&&str(x.year)===str(b.year);
+    if(!aroundSameAuthor(author,aroundAuthor(b.authors),sameYear,
+      x.venue&&publicationTitle(x.venue)===publicationTitle(b.venue)))return false;
+    if(row.title===title)return true;
+    /* Only one of the two titles may omit a subtitle. Different subtitles can
+       denote distinct works by the same author. */
+    if(title!==short&&row.title!==short)return false;
+    return b.form==='Book'||!x.year||!b.year||Math.abs(Number(b.year)-Number(x.year))<=1;
+  }
+  var rows=(m.titles.get(title)||[]).filter(matches);
+  var full=rows.find(function(row){return row.title===title;});
+  if(full)return full.id;
+  if(short!==title)rows=rows.concat((m.titles.get(short)||[]).filter(matches));
+  return rows.length===1?rows[0].id:'';
+}
+function aroundLink(id){
+  var b=U.board[id],label=COLS.filter(function(c){return c[0]===colKey(b);})[0][1];
+  return h('button',{class:'btn ctx-on',type:'button','aria-label':label+' — Open '+cleanTitle(b.title)+' on the Board',
+    onclick:function(){openPaper(id);}},h('span',{'aria-hidden':'true'},'✓'),label);
+}
+function saveAround(x,btn){
+  var parent=S.paper;
+  btn.disabled=true;
+  fresh(function(){
+    /* The Board may have changed on this or another device since rendering. */
+    aroundMemo=null;
+    var id=aroundBoardId(x);
+    if(!id){
+      id=str(x.id).trim()||('m-'+Date.now().toString(36)+Math.random().toString(36).slice(2,6));
+      U.board[id]={title:cleanTitle(x.title),authors:tidyAuthors(x.authors),venue:str(x.venue),issns:[],cite:'',year:str(x.year),url:safeUrl(x.url),
+        column:'queue',note:'',order:Date.now(),addedAt:now(),updatedAt:now(),from:'context',
+        area:genreOf(U.board[parent],parent)};
+      delete U.gone[id];S.lv=levels();changed();toast('Saved to the Board');
+    }
+    btn.replaceWith(aroundLink(id));
+  });
 }
 function contextBlock(id,p){
   var b=U.board[id]||null,c=S.context?S.context[id]:S.early?S.early[id]:null,box=h('div',{class:'ctx'});      /* S.early: loadContext() */
@@ -2937,8 +3010,8 @@ function contextBlock(id,p){
     if(around.length){
       var sec=h('section',{class:'ctx-around'},h('h2',null,'Read around it'));
       around.forEach(function(x){
-        var xid=str(x.id),act;
-        if(xid&&onBoard(xid))act=h('button',{class:'btn quiet',type:'button',onclick:function(){openPaper(xid);}},'On your board');
+        var xid=str(x.id),saved=aroundBoardId(x),act;
+        if(saved)act=aroundLink(saved);
         else if(xid&&paperOf(xid))act=h('button',{class:'btn quiet',type:'button',onclick:function(){openPaper(xid);}},'On New');
         else{act=h('button',{class:'btn',type:'button'},'Save');act.addEventListener('click',function(){saveAround(x,act);});}
         var url=safeUrl(x.url),meta=[str(x.authors),str(x.venue),str(x.year)].filter(Boolean).join(', ');
