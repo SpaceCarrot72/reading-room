@@ -2546,7 +2546,11 @@ function viewBoard(){
     var kind=(FILTERS.filter(function(f){return f[0]===S.bf;})[0]||FILTERS[0])[2],long=lengthKeep;
     var toks=searchTerms(S.q),shown=0;S.drawnQ=toks.join(' ');var keep=function(b){return kind(b)&&long(pagesOf(b));},order=[];
     var by=S.ba?function(b){return people(b.authors).some(function(x){return authorKey(x.name)===S.ba;});}:S.bj?function(b){return journalKeyOf(b)===S.bj;}:S.bs?function(b){return schoolsOf(b).indexOf(S.bs)>=0;}:function(){return true;};
-    var looking=toks.length||S.bf!=='all'||lengthCap()!=='any'||S.ba||S.bj||S.bs,shut=looking?[]:folded();      /* a search opens every cluster */
+    var looking=toks.length||S.bf!=='all'||lengthCap()!=='any'||S.ba||S.bj||S.bs;
+    /* a search or filter opens every cluster; while it lasts, a cluster can still be folded, for that view only: those folds are
+       kept apart from the reader's own (rr.fold), which come back untouched when the filters are cleared */
+    if(!looking)S.lookFold={};
+    var shut=looking?Object.keys(S.lookFold||(S.lookFold={})):folded();
     /* starred papers first, then papers by the authors on the leaderboard in its order, then the most recently added */
     var qOnly=S.qOnly&&lastRanked;S.qOnly=false;      /* only the search changed: the leaderboard and its order are as they were */
     var ranked=qOnly?lastRanked:leaders(),place={};lastRanked=ranked;ranked.forEach(function(r){place[r.key]=r.rank;});      /* the authors' list, found once for the order and the leaderboard */
@@ -2597,9 +2601,10 @@ function viewBoard(){
           var mine=rows.filter(function(x){return g===MY_STUFF?own(x[0]):!own(x[0])&&genreOf(x[0])===g;});
           if(!mine.length&&(looking||scheme.indexOf(g)<0))return;      /* only a genre of the scheme keeps an empty heading */
           /* each column folds its own clusters; a cluster folded before Keepers had any was one of To Read's */
-          var fk=c[0]+'|'+g,open=shut.indexOf(fk)<0&&!(c[0]==='queue'&&shut.indexOf(g)>=0);
+          var fk=c[0]+'|'+g,open=shut.indexOf(fk)<0&&!(!looking&&c[0]==='queue'&&shut.indexOf(g)>=0);
           var head=h('button',{class:'grp-h',type:'button','aria-expanded':String(open),disabled:!mine.length},g||'No genre',h('span',{class:'n'},String(mine.length)));
           head.addEventListener('click',function(){
+            if(looking){if(open)S.lookFold[fk]=true;else delete S.lookFold[fk];draw();return;}
             var f=folded().filter(function(x){return x!==fk&&!(c[0]==='queue'&&x===g);});if(open)f.push(fk);
             lsSet('rr.fold',JSON.stringify(f));draw();
           });
