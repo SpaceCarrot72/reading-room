@@ -2767,14 +2767,29 @@ function viewSignIn(){
     h('p',{class:'hint'},'The token is kept in this browser and sent only to GitHub. A password manager can save it so that signing in on another device is one tap.'));
   return h('div',{class:'signin'},h('h1',null,'Reading Room'),h('p',{class:'signin-sub'},'Nothing is shown until you sign in.'),form);
 }
+function creditWindow(sp,now){
+  /* The private ledger supplies the UTC renewal time. Older ledgers used midnight. */
+  var day=Math.min(28,Math.max(1,+sp.day||1)),mins=Math.min(1439,Math.max(0,+sp.resetMinuteUtc||0));
+  var t=new Date(now-mins*60000),y=t.getUTCFullYear(),m=t.getUTCMonth(),d=t.getUTCDate();
+  var cm=d<day?m-1:m,start=Date.UTC(y,cm,day),end=Date.UTC(y,cm+1,day);
+  var days=(end-start)/864e5,weeks=Math.floor((Date.UTC(y,m,d)-start)/(7*864e5))+1;
+  return {from:new Date(start).toISOString().slice(0,10),until:new Date(end).toISOString().slice(0,10),
+    reset:new Date(end+mins*60000),released:Math.min(1,7*weeks/days)};
+}
+function ledgerTotals(sp,now){
+  var w=creditWindow(sp,now),by={check:0,stock:0,desk:0},tot=0;
+  arr(sp.log).forEach(function(e){
+    var a=str(e&&(e.creditMonth||e.at));
+    if(a>=w.from&&a<w.until){var u=Number(e.usd)||0;tot+=u;if(by[e.part]!=null)by[e.part]+=u;}
+  });
+  return {tot:tot,by:by,from:w.from,until:w.until,reset:w.reset,released:w.released,
+    ceiling:Number(sp.budget)||0,sh:obj(sp.shares),usd:function(x){return '$'+x.toFixed(2);}};
+}
 function monthSpend(){
-  /* what the runs have spent in the credit month so far, from the spend file the morning run keeps */
-  var sp=obj(S.spend);if(sp.budget==null)return null;
-  var day=Number(sp.day)||1,dn=new Date(),cy=dn.getUTCFullYear(),cm=dn.getUTCMonth()-(dn.getUTCDate()<day?1:0);
-  var from=new Date(Date.UTC(cy,cm,day)).toISOString().slice(0,10),until=new Date(Date.UTC(cy,cm+1,day)).toISOString().slice(0,10);
-  var by={check:0,stock:0,desk:0},tot=0;
-  arr(sp.log).forEach(function(e){var a=str(e&&e.at);if(a>=from&&a<until){var u=Number(e.usd)||0;tot+=u;if(by[e.part]!=null)by[e.part]+=u;}});
-  return {tot:tot,by:by,from:from,until:until,ceiling:Number(sp.budget)||0,sh:obj(sp.shares),usd:function(x){return '$'+x.toFixed(2);}};
+  var sp=obj(S.spend);return sp.budget==null?null:ledgerTotals(sp,Date.now());
+}
+function resetLabel(d){
+  return d.toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',timeZoneName:'short'});
 }
 function jscore(issn){
   /* the journal's quiet score, kept by the morning run; shown only here, never on a card */
@@ -2861,8 +2876,9 @@ function viewLedger(){
   if(ms){
     var pct=function(x){return Math.round((Number(x)||0)*100)+'%';};
     hist.append(h('section',{class:'block wide'},h('h2',null,'Spending'),
-      h('p',{class:'area-sub'},ms.usd(ms.tot)+(ms.ceiling?' of '+ms.usd(ms.ceiling):'')+' spent on the model since '+fmtDate(ms.from)+': weekly check '+ms.usd(ms.by.check)+', stock '+ms.usd(ms.by.stock)+', desk '+ms.usd(ms.by.desk)+'. '
-        +(ms.ceiling?'The runs stop for the month when the budget is reached and start again on '+fmtDate(ms.until)+'. '+(ms.sh.stock!=null&&ms.sh.desk!=null?'The stock has '+pct(ms.sh.stock)+' of it and the desk '+pct(ms.sh.desk)+', released a week at a time.':''):'No budget is set.'))));
+      h('p',{class:'area-sub'},ms.usd(ms.tot)+(ms.ceiling?' of '+ms.usd(ms.ceiling):'')+' used for the credit month beginning '+fmtDate(ms.from)+'. '
+        +'Weekly check '+ms.usd(ms.by.check)+', stock '+ms.usd(ms.by.stock)+', desk '+ms.usd(ms.by.desk)+'. '
+        +(ms.ceiling?'The budget resets on '+resetLabel(ms.reset)+'. '+(ms.sh.stock!=null&&ms.sh.desk!=null?'The stock has '+pct(ms.sh.stock)+' of the budget and the desk '+pct(ms.sh.desk)+'.':''):'No budget is set.'))));
   }
   var slog=S.stocklog.slice().sort(function(a,b){return str(b.at).localeCompare(str(a.at));}),sl=slog[0];
   var b5=h('section',{class:'block wide'},h('h2',null,'Stock'),
@@ -3444,15 +3460,10 @@ var REFILL_KEY='rr.refill',REFILL_WAIT=45*60000,STOCK_LOW=75;
    names it under "weekly" (an older file with no "weekly" means both shares were) */
 function stockWeekly(){var w=obj(S.spend).weekly;return Array.isArray(w)?w.indexOf('stock')>=0:true;}
 function stockLeftThisWeek(){
-  var sp=obj(S.spend),B=sp.budget==null?85:+sp.budget,day=+sp.day||26,share=obj(sp.shares).stock==null?0.55:+obj(sp.shares).stock;
+  var sp=obj(S.spend),B=sp.budget==null?85:+sp.budget,share=obj(sp.shares).stock==null?0.55:+obj(sp.shares).stock;
   if(!(B>0))return Infinity;
-  var t=new Date(),y=t.getUTCFullYear(),m=t.getUTCMonth(),d=t.getUTCDate();
-  var start=new Date(Date.UTC(y,d<day?m-1:m,day)),sy=start.getUTCFullYear(),sm=start.getUTCMonth();
-  var end=new Date(Date.UTC(sy,sm+1,Math.min(day,new Date(Date.UTC(sy,sm+2,0)).getUTCDate())));
-  var days=Math.round((end-start)/864e5),weeks=Math.floor((Date.UTC(y,m,d)-start)/864e5/7)+1,rel=stockWeekly()?Math.min(1,7*weeks/days):1;
-  var s0=start.toISOString().slice(0,10),e0=end.toISOString().slice(0,10),all=0,mine=0;
-  arr(sp.log).forEach(function(e){var a=str(e&&e.at);if(a>=s0&&a<e0){all+=+e.usd||0;if(e.part==='stock')mine+=+e.usd||0;}});
-  return Math.min(B-all,share*B*rel-mine);
+  var ms=ledgerTotals(sp,Date.now()),rel=stockWeekly()?ms.released:1;
+  return Number(Math.min(B-ms.tot,share*B*rel-ms.by.stock).toFixed(10));
 }
 function refillPlan(){
   var last=S.stocklog[S.stocklog.length-1]||{},inStock=+last.stock||0,low=inStock<STOCK_LOW,left=stockLeftThisWeek();
